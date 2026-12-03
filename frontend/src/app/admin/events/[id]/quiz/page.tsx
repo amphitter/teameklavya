@@ -298,11 +298,11 @@ export default function AdminQuizPage() {
                 )}
                 {q.status === "live" && (
                   <>
-                    <Link href={`/quiz/${q._id}`} target="_blank">
-                      <Button size="sm" variant="outline" className="gap-1.5">
+                    <Button size="sm" variant="outline" asChild className="gap-1.5">
+                      <Link href={`/quiz/${q._id}`} target="_blank" rel="noopener noreferrer">
                         <ExternalLink className="h-3.5 w-3.5" /> Open live page
-                      </Button>
-                    </Link>
+                      </Link>
+                    </Button>
                     <Button size="sm" variant="destructive" onClick={() => end(q._id)} disabled={busyId === q._id} className="gap-1.5">
                       {busyId === q._id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Square className="h-3.5 w-3.5" />} End quiz
                     </Button>

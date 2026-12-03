@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import {
   Activity,
   ArrowRight,
@@ -23,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, Skeleton } from "@/components/states";
 import { cn } from "@/lib/utils";
 import { AnalyticsCharts } from "@/components/admin/analytics-charts";
+import { readSnapshot, writeSnapshot } from "@/lib/snapshot";
 
 interface Stats {
   totalUsers: number;
@@ -41,20 +43,49 @@ interface ActivityItem {
   timestamp: string;
 }
 
+/** Everything the dashboard shows, as one payload worth remembering. */
+type DashboardSnapshot = {
+  stats: Stats | null;
+  activity: ActivityItem[];
+  upcomingEvents: any[];
+  orgPending: number | null;
+};
+
+const SNAPSHOT_KEY = "admin-dashboard";
+
 export default function AdminDashboardPage() {
   const router = useRouter();
-  const [stats, setStats] = useState<Stats | null>(null);
-  const [activity, setActivity] = useState<ActivityItem[]>([]);
-  const [upcomingEvents, setUpcomingEvents] = useState<any[]>([]);
+  /* Returning to the dashboard used to blank every card and re-run all five
+     requests. Start from the last payload instead and refresh behind it. */
+  const [seed] = useState(() => readSnapshot<DashboardSnapshot>(SNAPSHOT_KEY));
+  const [stats, setStats] = useState<Stats | null>(seed?.stats ?? null);
+  const [activity, setActivity] = useState<ActivityItem[]>(seed?.activity ?? []);
+  const [upcomingEvents, setUpcomingEvents] = useState<any[]>(seed?.upcomingEvents ?? []);
   const { user } = useSessionUser();
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!seed);
   const [error, setError] = useState(false);
 
-  const [orgPending, setOrgPending] = useState<number | null>(null);
+  const [orgPending, setOrgPending] = useState<number | null>(seed?.orgPending ?? null);
+  const alive = useRef(true);
 
-  const load = async () => {
-    setLoading(true);
-    setError(false);
+  useEffect(() => {
+    // Re-armed on every (re)mount so StrictMode's simulated remount in dev
+    // does not leave the page permanently unable to apply a response.
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  /**
+   * `background` loads leave the page as it is and only replace the numbers
+   * when the server answers; a foreground load owns the loading/error state.
+   */
+  const load = async (background: boolean, from: DashboardSnapshot | null) => {
+    if (!background) {
+      setLoading(true);
+      setError(false);
+    }
     try {
       const [statsRes, activityRes, upRes, orgRes] = await Promise.all([
         api.get("/admin/stats").catch(() => null),
@@ -62,9 +93,6 @@ export default function AdminDashboardPage() {
         api.get("/events/admin/list", { params: { status: "upcoming", limit: 4 } }).catch(() => null),
         api.get("/organization-registration-requests/admin/list?status=PENDING_REVIEW&limit=1").catch(() => null),
       ]);
-      setStats(statsRes?.data ?? null);
-      setActivity(activityRes?.data?.activity ?? []);
-      setOrgPending(orgRes?.data?.counts?.PENDING_REVIEW ?? orgRes?.data?.pagination?.total ?? null);
 
       // Upcoming events with real registration counts
       let events: any[] = upRes?.data?.events ?? [];
@@ -78,16 +106,37 @@ export default function AdminDashboardPage() {
           events = events.map((e: any) => ({ ...e, count: undefined }));
         }
       }
-      setUpcomingEvents(events);
+      if (!alive.current) return;
+      const next: DashboardSnapshot = {
+        stats: statsRes?.data ?? from?.stats ?? null,
+        activity: activityRes?.data?.activity ?? from?.activity ?? [],
+        upcomingEvents: upRes?.data ? events : from?.upcomingEvents ?? [],
+        orgPending:
+          orgRes?.data?.counts?.PENDING_REVIEW ?? orgRes?.data?.pagination?.total ?? from?.orgPending ?? null,
+      };
+      setStats(next.stats);
+      setActivity(next.activity);
+      setUpcomingEvents(next.upcomingEvents);
+      setOrgPending(next.orgPending);
+      if (!statsRes) {
+        // The stats drive the tiles: say so rather than leave the row empty.
+        if (background) toast.error("Couldn't refresh the dashboard");
+        else setError(true);
+      } else {
+        // Only a payload with real stats is worth painting from next time.
+        writeSnapshot(SNAPSHOT_KEY, next);
+      }
     } catch {
-      setError(true);
+      // A background refresh that fails keeps what is on screen.
+      if (alive.current && !background) setError(true);
     } finally {
-      setLoading(false);
+      if (alive.current && !background) setLoading(false);
     }
   };
 
   useEffect(() => {
-    load();
+    load(Boolean(seed), seed);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const tiles = stats
@@ -126,7 +175,7 @@ export default function AdminDashboardPage() {
       {/* Stats */}
       <div className="mt-8">
         {error ? (
-          <ErrorState title="Couldn't load stats" onRetry={load} />
+          <ErrorState title="Couldn't load stats" onRetry={() => load(false, null)} />
         ) : loading ? (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-6">
             {Array.from({ length: 6 }).map((_, i) => (

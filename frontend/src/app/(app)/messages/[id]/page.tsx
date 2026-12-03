@@ -19,6 +19,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ThreadPanel } from "@/components/messages/thread-panel";
 import { ConversationList } from "@/components/messages/conversation-list";
+import { SignInRequired } from "@/components/states";
+import { useSessionUser } from "@/components/shell/use-session-user";
 import { useDmSocket, setActiveConversation } from "@/hooks/use-dm-socket";
 import { useInbox, useUnread } from "@/hooks/use-messages";
 import { TeamCreateSheet } from "@/components/messages/team-create-sheet";
@@ -30,6 +32,7 @@ export default function ConversationPage() {
   const conversationId = params?.id ?? null;
 
   const [teamSheetOpen, setTeamSheetOpen] = useState(false);
+  const { user, ready } = useSessionUser();
   const { connection } = useDmSocket();
   const { rows, loading, error, hasMore, loadMore, refresh } = useInbox("all");
   const { archived: unreadArchived } = useUnread();
@@ -54,6 +57,21 @@ export default function ConversationPage() {
   }, [router]);
 
   const fallback = rows.find((r) => r._id === conversationId) ?? null;
+
+  /* A conversation is private to its participants; a guest opening the link
+     used to land on the thread's failed-load state. */
+  if (ready && !user) {
+    return (
+      <div className="mx-auto max-w-2xl px-3 py-5 sm:px-6">
+        <h1 className="text-2xl font-extrabold tracking-tight text-foreground">Messages</h1>
+        <SignInRequired
+          className="mt-5"
+          title="Sign in to open this conversation"
+          description="Direct messages and team chats are private to your account."
+        />
+      </div>
+    );
+  }
 
   return (
     <div

@@ -1,7 +1,8 @@
 "use client";
 
+import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { AlertCircle, CalendarSearch, RefreshCw } from "lucide-react";
+import { AlertCircle, CalendarSearch, Lock, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export function PageLoader({ label = "Loading…" }: { label?: string }) {
@@ -117,6 +118,37 @@ export function ErrorState({
 
 export function Skeleton({ className }: { className?: string }) {
   return <div className={cn("shimmer rounded-[10px] bg-muted", className)} />;
+}
+
+/**
+ * Account-only page reached without a session.
+ *
+ * Without this, a guest who opens /notifications, /saved, /liked, /archived or
+ * /messages by link saw a red "Couldn't load …" error (the request 401s) or was
+ * bounced to the login page with no explanation. This says what the page is and
+ * offers the one action that helps, carrying the current path back as returnUrl.
+ */
+export function SignInRequired({
+  title = "Sign in to continue",
+  description = "This page is private to your account.",
+  className,
+}: {
+  title?: string;
+  description?: string;
+  className?: string;
+}) {
+  const router = useRouter();
+  const pathname = usePathname();
+  return (
+    <EmptyState
+      icon={Lock}
+      title={title}
+      description={description}
+      actionLabel="Sign in"
+      onAction={() => router.push(`/login?returnUrl=${encodeURIComponent(pathname || "/")}`)}
+      className={className}
+    />
+  );
 }
 
 export function EventCardSkeleton() {

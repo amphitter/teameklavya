@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SignInRequired } from "@/components/states";
+import { useSessionUser } from "@/components/shell/use-session-user";
 import { StoryArchiveBody } from "@/components/stories/story-archive-body";
 
 /**
@@ -14,6 +16,22 @@ import { StoryArchiveBody } from "@/components/stories/story-archive-body";
  */
 export default function StoryArchivePage() {
   const router = useRouter();
+  const { user, ready } = useSessionUser();
+
+  /* The archive endpoint is account-only; a guest used to get its 401 as a
+     "Couldn't load" error. */
+  if (ready && !user) {
+    return (
+      <div className="mx-auto w-full max-w-4xl px-3 py-4 sm:px-4">
+        <h1 className="text-headline-sm font-bold tracking-tight text-on-surface">Archive</h1>
+        <SignInRequired
+          className="mt-4"
+          title="Sign in to see your story archive"
+          description="Stories you've posted are kept here after their 24 hours."
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto w-full max-w-4xl px-3 py-4 sm:px-4">

@@ -172,9 +172,9 @@ export default function EventScanPage() {
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-foreground">Ticket scanner</h1>
           <p className="text-sm text-muted-foreground">{event?.title || "Event"}</p>
         </div>
-        <Link href={`/admin/events/${id}/registrations`}>
-          <Button variant="outline">Registrations</Button>
-        </Link>
+        <Button variant="outline" asChild>
+          <Link href={`/admin/events/${id}/registrations`}>Registrations</Link>
+        </Button>
       </div>
 
       {/* Stats strip */}

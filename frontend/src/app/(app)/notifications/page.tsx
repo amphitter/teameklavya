@@ -4,11 +4,13 @@ import { useCallback, useEffect, useState } from "react";
 import { Bell, CheckCheck } from "lucide-react";
 import { api } from "@/utils/api";
 import { Button } from "@/components/ui/button";
-import { EmptyState, ErrorState, Skeleton } from "@/components/states";
+import { EmptyState, ErrorState, SignInRequired, Skeleton } from "@/components/states";
+import { useSessionUser } from "@/components/shell/use-session-user";
 import { NotificationRow, type NotificationData } from "@/components/notifications/notification-item";
 
 /** Full notifications page — everything that ever happened, newest first. */
 export default function NotificationsPage() {
+  const { user, ready } = useSessionUser();
   const [items, setItems] = useState<NotificationData[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -18,6 +20,12 @@ export default function NotificationsPage() {
   const [unread, setUnread] = useState(0);
 
   const load = useCallback(() => {
+    // No session → the request can only 401; show the sign-in state instead.
+    if (!localStorage.getItem("token")) {
+      setItems([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(false);
     api
@@ -66,6 +74,19 @@ export default function NotificationsPage() {
     api.delete(`/notifications/${id}`).catch(() => {});
     setItems((p) => p.filter((n) => n._id !== id));
   };
+
+  if (ready && !user) {
+    return (
+      <div className="mx-auto max-w-2xl px-3 py-5 sm:px-6">
+        <h1 className="text-2xl font-extrabold tracking-tight text-foreground">Notifications</h1>
+        <SignInRequired
+          className="mt-5"
+          title="Sign in to see your notifications"
+          description="Follows, likes, comments and event updates show up here once you're signed in."
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-2xl px-3 py-5 sm:px-6">

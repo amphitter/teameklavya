@@ -12,6 +12,8 @@
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import { PostList } from "@/components/feed/post-list";
+import { SignInRequired } from "@/components/states";
+import { useSessionUser } from "@/components/shell/use-session-user";
 
 export function OwnerListPage({
   title,
@@ -34,6 +36,7 @@ export function OwnerListPage({
   /** Skip the heading — the caller already drew one (e.g. the Archive tabs). */
   bare?: boolean;
 }) {
+  const { user, ready } = useSessionUser();
   const list = (
     <PostList
       endpoint={endpoint}
@@ -43,6 +46,26 @@ export function OwnerListPage({
       emptyAction={emptyAction}
     />
   );
+
+  /* These lists are private to an account. A guest opening one by link used to
+     get the request's 401 surfaced as a "Couldn't load posts" error. */
+  if (ready && !user) {
+    const gate = (
+      <SignInRequired
+        title={`Sign in to see your ${title.toLowerCase()}`}
+        description="This list is private to your account."
+      />
+    );
+    if (bare) return gate;
+    return (
+      <div className="mx-auto w-full max-w-2xl space-y-4 px-3 py-5 sm:px-6 sm:py-7">
+        <h1 className="flex items-center gap-2 text-xl font-extrabold tracking-tight text-foreground sm:text-2xl">
+          <Icon className="h-5 w-5 text-primary" /> {title}
+        </h1>
+        {gate}
+      </div>
+    );
+  }
 
   if (bare) return list;
 

@@ -615,18 +615,43 @@ export function useInfiniteQuery<T>(
   } = {}
 ): UseInfiniteQueryResult<T> {
   const { enabled = true, mapPage } = options;
-  const [pages, setPages] = useState<InfinitePage<T>[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const cacheKey = keyToString(key);
+
+  /* Warm start. Every load below stores its pages under `cacheKey`, but until
+     now nothing ever read them back: leaving the feed and returning showed a
+     skeleton for a full round trip even though the rows were already in memory.
+     Paint the cached pages first and revalidate behind them. */
+  const cachedPages = (k: string): InfinitePage<T>[] =>
+    queryCache.get<{ pages: InfinitePage<T>[]; ts: number }>(k)?.data?.pages ?? [];
+
+  const [pages, setPages] = useState<InfinitePage<T>[]>(() => (enabled ? cachedPages(cacheKey) : []));
+  const [cursor, setCursor] = useState<string | null>(() => {
+    const first = enabled ? cachedPages(cacheKey) : [];
+    return first[first.length - 1]?.nextCursor ?? null;
+  });
+  const [isLoading, setIsLoading] = useState(() => (enabled ? cachedPages(cacheKey).length === 0 : true));
   const [isFetchingMore, setIsFetchingMore] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
   const [reloadToken, setReloadToken] = useState(0);
+  const [loadedKey, setLoadedKey] = useState(cacheKey);
 
   const abortRef = useRef<AbortController | null>(null);
   // Mirrors `pages` so `load` can merge without depending on it — depending on
   // `pages` would recreate the loader after every fetch and re-run the effect.
-  const pagesRef = useRef<InfinitePage<T>[]>([]);
-  const cacheKey = keyToString(key);
+  const pagesRef = useRef<InfinitePage<T>[]>(pages);
+
+  /* A different key is a different list (the feed's tabs, for one). Swap to
+     ITS cached pages during render, so the previous tab's rows are never shown
+     under the new tab while the request is in flight. */
+  if (loadedKey !== cacheKey) {
+    const next = cachedPages(cacheKey);
+    setLoadedKey(cacheKey);
+    setPages(next);
+    setCursor(next[next.length - 1]?.nextCursor ?? null);
+    setIsLoading(next.length === 0);
+    setError(undefined);
+    pagesRef.current = next;
+  }
 
   const load = useCallback(
     async (nextCursor: string | null, replace: boolean) => {
@@ -636,8 +661,9 @@ export function useInfiniteQuery<T>(
       const controller = new AbortController();
       abortRef.current = controller;
 
-      if (replace) setIsLoading(true);
-      else setIsFetchingMore(true);
+      if (!replace) setIsFetchingMore(true);
+      // Revalidating behind rows that are already on screen must not blank them.
+      else if (pagesRef.current.length === 0) setIsLoading(true);
 
       try {
         const raw = await fetchWithRetry<any>(buildUrl(nextCursor), {
@@ -652,7 +678,9 @@ export function useInfiniteQuery<T>(
         setError(undefined);
         queryCache.setData(cacheKey, { pages: merged, ts: Date.now() });
       } catch (err) {
-        if (!isCancelled(err)) setError(err);
+        // A failed background refresh must not take down a list the user is
+        // already reading; only a load with nothing to show admits failure.
+        if (!isCancelled(err) && pagesRef.current.length === 0) setError(err);
       } finally {
         setIsLoading(false);
         setIsFetchingMore(false);

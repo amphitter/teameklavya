@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -26,7 +26,18 @@ import { PageLoader, ErrorState } from "@/components/states";
 import { EventTabs } from "@/components/admin/event-tabs";
 import { useSessionUser } from "@/components/shell/use-session-user";
 import { cloudinaryUrl } from "@/utils/image";
+import { readSnapshot, writeSnapshot } from "@/lib/snapshot";
 import { cn } from "@/lib/utils";
+
+/** Everything the Overview tab shows, as one payload worth remembering. */
+type OverviewSnapshot = {
+  event: any;
+  regStats: any;
+  scanStats: any;
+  recent: any[];
+};
+
+const snapshotKey = (id: string) => `admin-event-overview:${id}`;
 
 /**
  * Event management — the organizer's command page.
@@ -38,36 +49,78 @@ export default function EventManagementPage() {
   const router = useRouter();
   const { user } = useSessionUser();
 
-  const [loading, setLoading] = useState(true);
+  /* Coming back from another tab used to blank the page and re-run all four
+     requests. Start from the last payload instead and refresh behind it. */
+  const [seed] = useState(() => readSnapshot<OverviewSnapshot>(snapshotKey(id)));
+  const [loading, setLoading] = useState(!seed);
   const [error, setError] = useState<string | null>(null);
-  const [event, setEvent] = useState<any>(null);
-  const [regStats, setRegStats] = useState<any>(null);
-  const [scanStats, setScanStats] = useState<any>(null);
-  const [recent, setRecent] = useState<any[]>([]);
+  const [event, setEvent] = useState<any>(seed?.event ?? null);
+  const [regStats, setRegStats] = useState<any>(seed?.regStats ?? null);
+  const [scanStats, setScanStats] = useState<any>(seed?.scanStats ?? null);
+  const [recent, setRecent] = useState<any[]>(seed?.recent ?? []);
   const [announcing, setAnnouncing] = useState(false);
+  const alive = useRef(true);
 
-  const load = () => {
-    setLoading(true);
-    setError(null);
+  useEffect(() => {
+    // Re-armed on every (re)mount so StrictMode's simulated remount in dev
+    // does not leave the page permanently unable to apply a response.
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  /**
+   * `background` loads leave the page as it is and only replace the numbers
+   * when the server answers; a foreground load owns the loading/error state.
+   */
+  const load = (background: boolean, from: OverviewSnapshot | null) => {
+    if (!background) {
+      setLoading(true);
+      setError(null);
+    }
     Promise.all([
       api.get(`/events/${id}`).catch(() => null),
       api.get(`/registration/responses/${id}/stats`).catch(() => null),
       api.get(`/tickets/event/${id}/stats`).catch(() => null),
-      api.get(`/registration/responses/${id}`).catch(() => null),
+      // Only the five newest rows are shown; the endpoint sorts newest-first and
+      // defaults to 20, so ask for 5 instead of pulling four times that.
+      api.get(`/registration/responses/${id}`, { params: { limit: 5 } }).catch(() => null),
     ]).then(([evRes, regRes, scanRes, recRes]) => {
-      if (evRes?.data?.event) {
-        setEvent(evRes.data.event);
-        if (regRes?.data?.stats) setRegStats(regRes.data.stats);
-        if (scanRes?.data?.stats) setScanStats(scanRes.data.stats);
-        if (recRes?.data?.responses) setRecent(recRes.data.responses.slice(0, 5));
-      } else {
-        setError(evRes?.data?.message || "Event not found");
+      if (!alive.current) return;
+      const nextEvent = evRes?.data?.event;
+      if (!nextEvent) {
+        // A background refresh that cannot reach the event keeps what is shown.
+        if (background) toast.error("Couldn't refresh the event overview");
+        else setError(evRes?.data?.message || "Event not found");
+        return;
       }
-    }).finally(() => setLoading(false));
+      const next: OverviewSnapshot = {
+        event: nextEvent,
+        regStats: regRes?.data?.stats ?? from?.regStats ?? null,
+        scanStats: scanRes?.data?.stats ?? from?.scanStats ?? null,
+        recent: recRes?.data?.responses ? recRes.data.responses.slice(0, 5) : from?.recent ?? [],
+      };
+      setEvent(next.event);
+      setRegStats(next.regStats);
+      setScanStats(next.scanStats);
+      setRecent(next.recent);
+      writeSnapshot(snapshotKey(id), next);
+    }).finally(() => {
+      if (alive.current && !background) setLoading(false);
+    });
   };
 
   useEffect(() => {
-    load();
+    // `id` can change without a remount (another event, back/forward), so
+    // re-seed from that event's snapshot instead of leaving the old one up.
+    const next = readSnapshot<OverviewSnapshot>(snapshotKey(id));
+    setEvent(next?.event ?? null);
+    setRegStats(next?.regStats ?? null);
+    setScanStats(next?.scanStats ?? null);
+    setRecent(next?.recent ?? []);
+    setError(null);
+    load(Boolean(next), next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
@@ -112,7 +165,7 @@ export default function EventManagementPage() {
       <ErrorState
         title="Couldn't load event"
         description={error || "Unknown error"}
-        onRetry={load}
+        onRetry={() => load(false, null)}
       />
     );
 
@@ -210,20 +263,20 @@ export default function EventManagementPage() {
               <Pencil className="h-3.5 w-3.5" /> Edit event
             </Button>
             {event.slug && (
-              <Link href={`/events/${event.slug}`} target="_blank">
-                <Button size="sm" variant="outline" className="gap-1.5 border-white/30 bg-white/10 text-white hover:bg-white/20 hover:text-white">
+              <Button size="sm" variant="outline" asChild className="gap-1.5 border-white/30 bg-white/10 text-white hover:bg-white/20 hover:text-white">
+                <Link href={`/events/${event.slug}`} target="_blank" rel="noopener noreferrer">
                   <ExternalLink className="h-3.5 w-3.5" /> Public page
-                </Button>
-              </Link>
+                </Link>
+              </Button>
             )}
             <Button size="sm" variant="outline" onClick={copyLink} className="gap-1.5 border-white/30 bg-white/10 text-white hover:bg-white/20 hover:text-white">
               Copy link
             </Button>
-            <Link href={`/admin/events/${id}/scan`}>
-              <Button size="sm" variant="outline" className="gap-1.5 border-white/30 bg-white/10 text-white hover:bg-white/20 hover:text-white">
+            <Button size="sm" variant="outline" asChild className="gap-1.5 border-white/30 bg-white/10 text-white hover:bg-white/20 hover:text-white">
+              <Link href={`/admin/events/${id}/scan`}>
                 <QrCode className="h-3.5 w-3.5" /> Scan tickets
-              </Button>
-            </Link>
+              </Link>
+            </Button>
           </div>
         </div>
       </div>
@@ -239,16 +292,16 @@ export default function EventManagementPage() {
             <Button size="sm" onClick={sendAnnouncement} disabled={announcing} className="gap-1.5">
               <Megaphone className="h-3.5 w-3.5" /> {announcing ? "Sending…" : "Send announcement"}
             </Button>
-            <Link href={`/admin/events/${id}/scan`}>
-              <Button size="sm" variant="outline" className="gap-1.5">
+            <Button size="sm" variant="outline" asChild className="gap-1.5">
+              <Link href={`/admin/events/${id}/scan`}>
                 <ScanLine className="h-3.5 w-3.5" /> Check-in scanner
-              </Button>
-            </Link>
-            <Link href={`/admin/events/${id}/quiz`}>
-              <Button size="sm" variant="outline" className="gap-1.5">
+              </Link>
+            </Button>
+            <Button size="sm" variant="outline" asChild className="gap-1.5">
+              <Link href={`/admin/events/${id}/quiz`}>
                 <Target className="h-3.5 w-3.5" /> Run a live quiz
-              </Button>
-            </Link>
+              </Link>
+            </Button>
           </div>
         </div>
       )}

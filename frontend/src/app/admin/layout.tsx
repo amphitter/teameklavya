@@ -20,7 +20,6 @@ import { toast } from "sonner";
 import { Logo } from "@/components/logo";
 import { PageLoader } from "@/components/states";
 import { useSessionUser, updateSessionUser } from "@/components/shell/use-session-user";
-import { api } from "@/utils/api";
 import { queryCache, dedupedFetch, keyToString, useQuery } from "@/lib/query";
 import { cn } from "@/lib/utils";
 
@@ -39,6 +38,40 @@ const NAV = [
 ];
 
 /**
+ * Write the role hints back into the cached session — but only when they
+ * actually differ.
+ *
+ * `updateSessionUser()` rewrites `localStorage.user`, replaces the ["session"]
+ * cache entry with a NEW object and dispatches SESSION_EVENT. Each of those
+ * hands the hooks below a new object, so calling it unconditionally from the
+ * guard effect made the effect re-run itself forever (React: "Maximum update
+ * depth exceeded"). That saturated the main thread and starved the low-priority
+ * transition React uses for client-side navigation — which is why normal
+ * clicks on links and buttons in the dashboard did nothing while
+ * "Open in new tab" (a plain browser navigation, no JS) still worked.
+ */
+function persistRoleHints(role: string | undefined, isSuperAdmin: boolean) {
+  try {
+    const raw = localStorage.getItem("user");
+    const stored = raw ? JSON.parse(raw) : null;
+    if (stored && stored.role === role && stored.isSuperAdmin === isSuperAdmin) return;
+    updateSessionUser({ role, isSuperAdmin });
+  } catch {
+    /* storage unavailable — the hint is a convenience, not a requirement */
+  }
+}
+
+/** Signed in? Read once per mount; the layout only needs the yes/no. */
+function readToken(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return localStorage.getItem("token");
+  } catch {
+    return null;
+  }
+}
+
+/**
  * EventHub Organizer Dashboard shell.
  * Guards the whole /admin area client-side (UI behavior only —
  * the backend enforces authorization on every endpoint).
@@ -50,32 +83,41 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const { user: sessionUser, ready: sessionReady } = useSessionUser();
   const [authState, setAuthState] = useState<"checking" | "ok" | "scoped">("checking");
   const [scopedEvent, setScopedEvent] = useState<any>(null);
+  const [hasToken] = useState(readToken);
 
-  // Use shared query for session — deduped across all components
+  // Use shared query for session — deduped across all components.
+  // Not enabled for a visitor with no token: the request could only 401, and
+  // they are sent to the login page anyway.
   const sessionQuery = useQuery<{ user: any }>(["session"], "/auth/me", {
     staleTime: 5 * 60 * 1000, // 5 min fresh
-    enabled: !!sessionReady,
+    enabled: !!sessionReady && !!hasToken,
   });
+
+  /* Primitive mirrors of the session. The guard effect must re-run when the
+     identity or the route changes — never merely because a hook handed back a
+     new object holding the same values. */
+  const sessionRole = sessionQuery.data?.user?.role ?? sessionUser?.role;
+  const sessionIsSuperAdmin =
+    (sessionQuery.data?.user?.isSuperAdmin ?? sessionUser?.isSuperAdmin) === true;
+  const sessionKnown = Boolean(sessionQuery.data?.user || sessionUser);
+  const sessionLoading = sessionQuery.isLoading;
 
   useEffect(() => {
     let active = true;
-    const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
-    if (!token) {
+    if (!hasToken) {
       router.replace("/login?returnUrl=" + encodeURIComponent(pathname));
       return;
     }
 
-    // If session query already has data, use it; otherwise rely on useSessionUser cache
-    // This effect runs only when sessionQuery data changes or pathname changes for scoped check
-    const current = sessionQuery.data?.user || sessionUser;
+    if (!sessionKnown) {
+      if (sessionLoading) {
+        // Still loading session, keep checking state
+        return;
+      }
 
-    if (!current && sessionQuery.isLoading) {
-      // Still loading session, keep checking state
-      return;
-    }
-
-    if (!current && !sessionQuery.isLoading) {
-      // No session data and not loading — try to fetch via dedupedFetch (single in-flight)
+      // No session data and not loading — try to fetch via dedupedFetch (single in-flight).
+      // Only the cache is written here: once the query's data lands, this effect
+      // re-runs through `sessionKnown` and the branch below does the role check.
       const cacheKey = keyToString(["session"]);
       dedupedFetch<{ user?: any }>(cacheKey, "/auth/me")
         .then((data) => {
@@ -83,43 +125,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           const fresh = (data as any)?.user || data;
           if (!fresh) throw new Error("Session profile unavailable");
           queryCache.setData(cacheKey, data);
-          updateSessionUser({
-            role: fresh.role,
-            isSuperAdmin: fresh.isSuperAdmin === true,
-          });
-          if (
-            String(fresh.role || "").trim().toLowerCase() === "admin" ||
-            fresh.isSuperAdmin === true
-          ) {
-            setAuthState("ok");
-          } else {
-            // Check scoped organizer access
-            const match = pathname.match(/^\/admin\/events\/(?:edit\/)?([a-f0-9]{24})(?:\/|$)/i);
-            if (!match) {
-              toast.error("Organizer access required");
-              router.replace("/");
-              return;
-            }
-            api.get(`/events/${match[1]}`).then((response) => {
-              if (!active) return;
-              const event = response.data?.event;
-              if (!event?._id) throw new Error("Event access unavailable");
-              setScopedEvent(event);
-              setAuthState("scoped");
-            }).catch((error: any) => {
-              if (!active) return;
-              if (error.response?.status === 401) {
-                router.replace("/login?returnUrl=" + encodeURIComponent(pathname));
-                return;
-              }
-              if (error.response?.status === 429) {
-                toast.error("Too many requests, please wait a moment");
-                return;
-              }
-              toast.error(error.response?.data?.message || "You can't manage this event");
-              router.replace("/");
-            });
-          }
+          persistRoleHints(fresh.role, fresh.isSuperAdmin === true);
         })
         .catch((error: any) => {
           if (!active) return;
@@ -131,63 +137,85 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             toast.error("Too many requests, please wait");
             return;
           }
-          toast.error(error.response?.data?.message || "You can't manage this event");
+          /* No response at all means the request never reached the server
+             (offline, DNS, a backend that is still waking up). Saying "you
+             can't manage this event" there sends people hunting for a
+             permissions problem that does not exist. */
+          toast.error(
+            error.response
+              ? error.response.data?.message || "Couldn't verify your session"
+              : "Couldn't reach the server — check your connection and try again"
+          );
           router.replace("/");
         });
-      return;
+      /* This run started before the session was known. Once the effect re-runs
+         (the stored session or the query answered) its answer is stale — and
+         an uncancelled failure here would redirect a user the next run has
+         already admitted. */
+      return () => {
+        active = false;
+      };
     }
 
     // We have current user data
-    if (current) {
-      updateSessionUser({
-        role: current.role,
-        isSuperAdmin: current.isSuperAdmin === true,
-      });
+    persistRoleHints(sessionRole, sessionIsSuperAdmin);
 
-      if (
-        String(current.role || "").trim().toLowerCase() === "admin" ||
-        current.isSuperAdmin === true
-      ) {
-        setAuthState("ok");
-        return;
-      }
-
-      const match = pathname.match(/^\/admin\/events\/(?:edit\/)?([a-f0-9]{24})(?:\/|$)/i);
-      if (!match) {
-        toast.error("Organizer access required");
-        router.replace("/");
-        return;
-      }
-      // Use deduped fetch for event check to avoid duplicate calls
-      const eventCacheKey = keyToString(["event", match[1]]);
-      dedupedFetch<{ event: any }>(eventCacheKey, `/events/${match[1]}`)
-        .then((response) => {
-          if (!active) return;
-          const event = (response as any)?.event || response;
-          if (!event?._id) throw new Error("Event access unavailable");
-          queryCache.setData(eventCacheKey, { event });
-          setScopedEvent(event);
-          setAuthState("scoped");
-        })
-        .catch((error: any) => {
-          if (!active) return;
-          if (error.response?.status === 401) {
-            router.replace("/login?returnUrl=" + encodeURIComponent(pathname));
-            return;
-          }
-          if (error.response?.status === 429) {
-            toast.error("Too many requests, please wait");
-            return;
-          }
-          toast.error(error.response?.data?.message || "You can't manage this event");
-          router.replace("/");
-        });
+    if (
+      String(sessionRole || "").trim().toLowerCase() === "admin" ||
+      sessionIsSuperAdmin
+    ) {
+      setAuthState("ok");
+      return;
     }
+
+    // Check scoped organizer access
+    const match = pathname.match(/^\/admin\/events\/(?:edit\/)?([a-f0-9]{24})(?:\/|$)/i);
+    if (!match) {
+      toast.error("Organizer access required");
+      router.replace("/");
+      return;
+    }
+    // Same event as the last check? Reuse the cached copy instead of asking
+    // the server again on every tab change.
+    const eventCacheKey = keyToString(["event", match[1]]);
+    const cachedEvent = queryCache.get<{ event: any }>(eventCacheKey)?.data?.event;
+    if (cachedEvent?._id) {
+      setScopedEvent(cachedEvent);
+      setAuthState("scoped");
+      return;
+    }
+    // Use deduped fetch for event check to avoid duplicate calls
+    dedupedFetch<{ event: any }>(eventCacheKey, `/events/${match[1]}`)
+      .then((response) => {
+        if (!active) return;
+        const event = (response as any)?.event || response;
+        if (!event?._id) throw new Error("Event access unavailable");
+        queryCache.setData(eventCacheKey, { event });
+        setScopedEvent(event);
+        setAuthState("scoped");
+      })
+      .catch((error: any) => {
+        if (!active) return;
+        if (error.response?.status === 401) {
+          router.replace("/login?returnUrl=" + encodeURIComponent(pathname));
+          return;
+        }
+        if (error.response?.status === 429) {
+          toast.error("Too many requests, please wait");
+          return;
+        }
+        toast.error(
+          error.response
+            ? error.response.data?.message || "You can't manage this event"
+            : "Couldn't reach the server — check your connection and try again"
+        );
+        router.replace("/");
+      });
 
     return () => {
       active = false;
     };
-  }, [pathname, router, sessionUser, sessionReady, sessionQuery.data, sessionQuery.isLoading]);
+  }, [pathname, router, hasToken, sessionKnown, sessionRole, sessionIsSuperAdmin, sessionLoading]);
 
   if (authState === "checking" || !sessionReady) {
     return (

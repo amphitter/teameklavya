@@ -242,6 +242,12 @@ export function useDmSocket(): { connection: DmConnection } {
   const mounted = useRef(true);
 
   useEffect(() => {
+    /* The socket authenticates with the stored JWT, so a visitor without one has
+       nothing to subscribe to. The header badge mounts this hook on every page,
+       so without this guard every guest opened a websocket the server can only
+       reject (and the client then retried). */
+    if (typeof window === "undefined" || !localStorage.getItem("token")) return;
+
     mounted.current = true;
     listenerCount.n += 1;
     attachSocketHandlers();

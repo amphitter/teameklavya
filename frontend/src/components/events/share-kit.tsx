@@ -5,6 +5,8 @@ import { Link as LinkIcon, QrCode, Download, Share2, Copy, Check } from "lucide-
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { API_ORIGIN } from "@/utils/api";
+import { SITE_URL } from "@/config/urls";
 
 interface ShareKitProps {
   event: {
@@ -20,8 +22,8 @@ interface ShareKitProps {
 
 export function ShareKit({ event, open, onOpenChange }: ShareKitProps) {
   const [copied, setCopied] = useState<string | null>(null);
-  const url = typeof window !== "undefined" ? `${window.location.origin}/events/${event.slug}` : `https://eventhub.app/events/${event.slug}`;
-  const icsUrl = `${process.env.NEXT_PUBLIC_API_URL || "https://api.teameklavya.xyz"}/api/events/${event._id}/ics`;
+  const url = typeof window !== "undefined" ? `${window.location.origin}/events/${event.slug}` : `${SITE_URL}/events/${event.slug}`;
+  const icsUrl = `${API_ORIGIN}/api/events/${event._id}/ics`;
 
   const copy = async (text: string, key: string) => {
     try {

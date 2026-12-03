@@ -5,7 +5,10 @@
  */
 process.env.NODE_ENV = "test";
 process.env.PORT = "5080";
-process.env.JWT_SECRET = "org-only-discovery-privacy-test-secret";
+// Generated per run, not a literal: `npm run scan-secrets` is a pre-deploy gate
+// and correctly flags any hard-coded SECRET assignment. Single process — nothing
+// else needs to know this value.
+process.env.JWT_SECRET = require("node:crypto").randomBytes(32).toString("hex");
 process.env.REDIS_ENABLED = "false";
 
 const assert = require("node:assert/strict");

@@ -21,6 +21,7 @@ const { EventRepository, PostRepository, cursor } = require("../repositories");
 const { parseLimit, buildPage, withCursor, isCursorRequest } = cursor;
 const urlSafety = require("../services/url-safety.service");
 const media = require("../services/media.service");
+const { frontendBaseUrl } = require("../utils/frontend-url");
 
 const MAX_DIRECT_EMAIL_RECIPIENTS = 500;
 
@@ -881,7 +882,7 @@ exports.sendEventNotificationToAllUsers = async (req, res, next) => {
     const users = await User.find({}, "_id email firstName lastName");
     if (!users.length) return res.status(404).json({ success: false, message: "No users found" });
 
-    const eventUrl = `${process.env.FRONTEND_URL}/events/${event.slug}`;
+    const eventUrl = `${frontendBaseUrl()}/events/${event.slug}`;
     const subject = `New event on EventHub: ${event.title}`;
     const { communication } = await sendTrackedCommunication({
       senderId: req.user.id,
@@ -965,7 +966,7 @@ exports.sendRSVPWithVerification = async (req, res, next) => {
           await registration.save();
         }
 
-        const verificationLink = `${process.env.FRONTEND_URL}/rsvp/verify/${registration.rsvpToken}`;
+        const verificationLink = `${frontendBaseUrl()}/rsvp/verify/${registration.rsvpToken}`;
         const { html, text } = templates.rsvpVerification({ user, event, verificationLink, customMessage });
         const receipt = await emailService.send({ to: user.email, subject, html, text });
         registration.rsvpSent = true;

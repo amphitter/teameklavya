@@ -4,23 +4,39 @@ const router = express.Router();
 const jwt = require('jsonwebtoken');
 const User = require('../models/user.model');
 const { isSuperAdminUser } = require('../services/ownership.service');
+const { frontendBaseUrl } = require('../utils/frontend-url');
+const { googleOAuthConfigured } = require('../config/google-oauth');
+
+// Google sign-in is optional. Without credentials the strategy is never
+// registered, so answer with a clear 503 instead of passport's generic
+// "Unknown authentication strategy" 500.
+function requireGoogleOAuth(req, res, next) {
+  if (googleOAuthConfigured()) return next();
+  return res.status(503).json({
+    success: false,
+    message: 'Google sign-in is not configured on this server',
+  });
+}
 
 // Start Google OAuth flow
-router.get('/google', passport.authenticate('google', { scope: ['profile', 'email'], session: false }));
+router.get('/google', requireGoogleOAuth, passport.authenticate('google', { scope: ['profile', 'email'], session: false }));
 
 // Google OAuth callback.
 // SECURITY: we never put a long-lived session token in the URL.
 // Instead we issue a SHORT-LIVED (2 min) one-time exchange code, which the
 // frontend immediately exchanges for a real token via an authenticated POST.
+// failureRedirect is an absolute path on this API (the route below is mounted
+// at /api/auth) — "/auth/google/fail" used to send the user to a 404.
 router.get('/google/callback',
-  passport.authenticate('google', { failureRedirect: '/auth/google/fail', session: false }),
+  requireGoogleOAuth,
+  passport.authenticate('google', { failureRedirect: '/api/auth/google/fail', session: false }),
   (req, res) => {
     const code = jwt.sign(
       { purpose: 'oauth_code', id: req.user._id, role: req.user.role },
       process.env.JWT_SECRET,
       { expiresIn: '2m' }
     );
-    const redirectUrl = `${process.env.FRONTEND_URL}/oauth-callback?code=${code}`;
+    const redirectUrl = `${frontendBaseUrl()}/oauth-callback?code=${code}`;
     res.redirect(redirectUrl);
   }
 );

@@ -1,5 +1,0 @@
-User-agent: *
-Allow: /
-
-# Update the sitemap host to your production domain when deploying
-Sitemap: /sitemap.xml

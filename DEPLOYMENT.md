@@ -8,6 +8,42 @@ configuration, not code, and they are much cheaper to catch before traffic.
 
 ---
 
+## 🌐 Production domains
+
+| Role | URL | Hosted on |
+|---|---|---|
+| Frontend | `https://eventhub.ayanam.in` | Vercel |
+| Backend API + Socket.IO | `https://api.eventhub.ayanam.in` | Render |
+
+The application already defaults to these origins in code
+(`frontend/src/config/urls.ts`, `backend/config/cors-origins.js`), so a deploy
+that misses an environment variable degrades to the live domain instead of
+localhost. Set the variables anyway — see steps 6 and 7.
+
+### DNS records
+
+Add these at the DNS provider for `ayanam.in` **after** adding each domain in
+its dashboard, because both dashboards show the exact value to use.
+
+| Type | Name | Value | Points to |
+|---|---|---|---|
+| CNAME | `eventhub` | the target Vercel shows in **Settings → Domains** (e.g. `xxxxxxxx.vercel-dns-017.com`) | frontend |
+| CNAME | `api.eventhub` | your Render service hostname (e.g. `eventhub-api.onrender.com`) | backend |
+
+- `eventhub.ayanam.in` is a **subdomain**, so it takes a CNAME. An `A` record is
+  only needed for the zone root (`ayanam.in`) itself.
+- **Cloudflare:** set both records to **DNS only** (grey cloud). Proxying them
+  breaks certificate issuance on Vercel/Render and, on Render, the real client
+  IP (set `TRUST_PROXY=2` if you do proxy).
+- Delete any stale `AAAA` (IPv6) records for these names — Render is IPv4-only.
+- TLS certificates are issued automatically once DNS verifies. Nothing to
+  upload anywhere.
+- Do this for the API too, **before** you set `NEXT_PUBLIC_API_URL`: the frontend
+  bakes that URL into its bundle, and a bundle pointing at a host without a
+  certificate fails in the browser with a scary, misleading error.
+
+---
+
 ## 0. What you need before starting
 
 | Service | Purpose | Free tier? |
@@ -86,7 +122,9 @@ Dashboard → copy Cloud Name, API Key, API Secret.
 
 ## 5. Resend
 
-1. Add and verify your sending domain (required — Resend rejects unverified senders).
+1. Add and verify your sending domain — `ayanam.in` (required — Resend rejects
+   unverified senders). Resend will show the SPF/DKIM records to add at your DNS
+   provider.
 2. Create an API key.
 
 ---
@@ -114,7 +152,7 @@ NODE_ENV=production
 PORT=5000
 MONGO_URI=<from step 2>
 JWT_SECRET=<from step 1>
-FRONTEND_URL=https://YOUR-APP.vercel.app      ← set in step 7, can update after
+FRONTEND_URL=https://eventhub.ayanam.in
 SUPER_ADMIN_EMAIL=devanshsinghr00@gmail.com
 UPSTASH_REDIS_REST_URL=<from step 3>
 UPSTASH_REDIS_REST_TOKEN=<from step 3>
@@ -124,22 +162,30 @@ CLOUDINARY_CLOUD_NAME=<from step 4>
 CLOUDINARY_API_KEY=<from step 4>
 CLOUDINARY_API_SECRET=<from step 4>
 RESEND_API_KEY=<from step 5>
-EMAIL_FROM_ADDRESS=noreply@YOURDOMAIN.com
+EMAIL_FROM_ADDRESS=noreply@ayanam.in
 EMAIL_FROM_NAME=EventHub
 LOG_LEVEL=info
 SYNC_ENABLED=false
 ```
+
+> `FRONTEND_URL` and `GOOGLE_CALLBACK_URL` are already set in `render.yaml`, so
+> a Blueprint deploy fills them in. Need a second allowed origin (a Vercel
+> preview URL, say)? Add it with a comma — `FRONTEND_URL` doubles as the CORS
+> allowlist, and links sent to users use the **first** entry.
 
 > Leave `SYNC_ENABLED=false` unless you have actually set up Supabase. The event
 > engine does not need it, and a misconfigured Supabase should never be able to
 > affect events.
 
 4. **Create Web Service** → wait for the first deploy.
+5. **Settings → Custom Domains → + Add Custom Domain** → `api.eventhub.ayanam.in`,
+   then create the CNAME from [Production domains](#-production-domains) and
+   click **Verify**.
 
 ### 6.2 Verify
 
 ```bash
-curl https://YOUR-API.onrender.com/api/health
+curl https://api.eventhub.ayanam.in/api/health
 # expect: {"status":"ok",...}
 ```
 
@@ -171,8 +217,8 @@ npm run preflight
 3. **Environment Variables** — set for both Production and Preview:
 
 ```
-NEXT_PUBLIC_API_URL=https://YOUR-API.onrender.com
-NEXT_PUBLIC_SITE_URL=https://YOUR-APP.vercel.app
+NEXT_PUBLIC_API_URL=https://api.eventhub.ayanam.in
+NEXT_PUBLIC_SITE_URL=https://eventhub.ayanam.in
 ```
 
 > ⚠️ **No trailing slash on `NEXT_PUBLIC_API_URL`.** This is the single most
@@ -181,9 +227,19 @@ NEXT_PUBLIC_SITE_URL=https://YOUR-APP.vercel.app
 >
 > ⚠️ **`NEXT_PUBLIC_` variables are baked into the bundle at build time.**
 > Changing one in the Vercel dashboard does nothing until you **redeploy**.
+>
+> Preview deployments live on a different origin (`*.vercel.app`), so the API
+> blocks them by design. To test a preview against the API, add that origin to
+> `FRONTEND_URL` on Render (comma-separated) — never the other way round.
 
-4. **Deploy.** Then go back to Render and set `FRONTEND_URL` to your real Vercel
-   URL — this is the CORS allowlist.
+4. **Deploy.**
+5. **Settings → Domains → Add** → `eventhub.ayanam.in`, then create the CNAME
+   from [Production domains](#-production-domains). Vercel issues the
+   certificate once DNS verifies.
+
+> `FRONTEND_URL` on Render must match the origin the browser actually uses. It
+> already does (`https://eventhub.ayanam.in`, from `render.yaml`), and the
+> matching `www.` origin is allowed automatically.
 
 ---
 
@@ -192,7 +248,7 @@ NEXT_PUBLIC_SITE_URL=https://YOUR-APP.vercel.app
 **Google Cloud Console → Credentials → OAuth 2.0 Client → Authorised redirect URIs:**
 
 ```
-https://YOUR-API.onrender.com/api/auth/google/callback
+https://api.eventhub.ayanam.in/api/auth/google/callback
 ```
 
 Then on Render set:
@@ -200,10 +256,15 @@ Then on Render set:
 ```
 GOOGLE_CLIENT_ID=...
 GOOGLE_CLIENT_SECRET=...
-GOOGLE_CALLBACK_URL=https://YOUR-API.onrender.com/api/auth/google/callback
+GOOGLE_CALLBACK_URL=https://api.eventhub.ayanam.in/api/auth/google/callback
 ```
 
 All three must match exactly, or Google returns `redirect_uri_mismatch`.
+
+> **This step is genuinely optional.** With the three variables unset the API
+> boots normally, logs `[auth] Google sign-in disabled — missing …`, and
+> `/api/auth/google` answers `503`. Email/password auth is unaffected. Set all
+> three or none — a partial set is treated as "not configured".
 
 ---
 
@@ -240,16 +301,16 @@ npm run scan-secrets
 
 # 2. Full regression suite still green
 npm run test:all
-#    expect: 1364 assertions, 0 failed
+#    expect: 0 failed
 
 # 3. Health check against the live API
-curl -s https://YOUR-API.onrender.com/api/health
-curl -s -o /dev/null -w "%{http_code}\n" https://YOUR-API.onrender.com/api/events
+curl -s https://api.eventhub.ayanam.in/api/health
+curl -s -o /dev/null -w "%{http_code}\n" https://api.eventhub.ayanam.in/api/events
 #    expect: 200
 
 # 4. Load smoke test — 30s of realistic browse traffic
 npm run load-test -- --profile A \
-  --base-url https://YOUR-API.onrender.com \
+  --base-url https://api.eventhub.ayanam.in \
   --duration 30 --rps 20
 #    expect: 0% errors. Watch the p95 against the 600ms budget.
 #    NOTE: Render's free tier spins down when idle — warm it up first or the
@@ -287,7 +348,7 @@ Exit 1 means **do not go live yet**.
 | Symptom | Cause | Fix |
 |---|---|---|
 | `FATAL: MONGO_URI is not set.` | Wrong variable name | Use `MONGO_URI`, not `MONGODB_URI` |
-| CORS errors in browser | `FRONTEND_URL` on Render ≠ Vercel URL | Set it exactly, no trailing slash |
+| CORS errors in browser | `FRONTEND_URL` on Render ≠ the origin in the address bar | Set it exactly, no trailing slash; `www.` is added automatically |
 | All API calls 404 | `NEXT_PUBLIC_API_URL` has a trailing slash or `/api` suffix | Fix, then **redeploy** (it is baked in at build time) |
 | Images disappear after deploy | Cloudinary not configured | Set all three Cloudinary vars |
 | `redirect_uri_mismatch` | Google callback mismatch | All three Google vars must match Console exactly |
@@ -310,7 +371,7 @@ authenticated write domains by user instead of IP.
 
 ```bash
 # Capture a real baseline so drift is detectable from here on
-npm run load-test -- --profile A --base-url https://YOUR-API.onrender.com \
+npm run load-test -- --profile A --base-url https://api.eventhub.ayanam.in \
   --duration 60 --rps 50 --json baseline.json
 
 # Later, compare against it

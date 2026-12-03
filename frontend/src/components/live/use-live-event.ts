@@ -60,7 +60,13 @@ export interface LiveState {
   counts?: LiveCounts;
 }
 
-export function useLiveEvent(meUserId?: string) {
+/**
+ * @param meUserId  the signed-in user, when there is one
+ * @param enabled   pass `false` when there is no session (the page is showing
+ *                  its sign-in state). The socket authenticates with the stored
+ *                  JWT, so connecting without one only costs a rejected handshake.
+ */
+export function useLiveEvent(meUserId?: string, enabled = true) {
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
   const [offset, setOffset] = useState(0); // serverTime − clientTime (ms)
   const [state, setState] = useState<LiveState | null>(null);
@@ -79,6 +85,7 @@ export function useLiveEvent(meUserId?: string) {
   }, [meUserId]);
 
   useEffect(() => {
+    if (!enabled) return;
     const socket = getSocket();
     socketRef.current = socket;
 
@@ -395,7 +402,9 @@ export function useLiveEvent(meUserId?: string) {
         socket.emit(LIVE_EVENTS.C_EVENT_LEAVE, { eventId: joinedEventRef.current });
       }
     };
-  }, []);
+    // `enabled` flips once the session has been read from storage; the socket
+    // must not be opened before that, and must open when it becomes true.
+  }, [enabled]);
 
   /* ── actions ── */
   const join = useCallback((eventId: string, opts?: { display?: boolean }): Promise<JoinAck> => {

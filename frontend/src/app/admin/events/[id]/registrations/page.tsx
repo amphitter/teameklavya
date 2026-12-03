@@ -181,9 +181,9 @@ export default function EventRegistrationsPage() {
           <p className="text-sm text-muted-foreground">{event?.title || "Event"}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href={`/admin/events/${id}/scan`}>
-            <Button variant="outline" className="min-h-11">Scan tickets</Button>
-          </Link>
+          <Button variant="outline" asChild className="min-h-11">
+            <Link href={`/admin/events/${id}/scan`}>Scan tickets</Link>
+          </Button>
           <Button onClick={exportCsv} disabled={exporting || total === 0} className="min-h-11">
             <Download className="mr-2 h-4 w-4" /> {exporting ? "Exporting…" : "Export CSV"}
           </Button>

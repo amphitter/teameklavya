@@ -63,6 +63,8 @@ type NavItem = {
   href: string | null;
   icon: React.ComponentType<{ className?: string }>;
   exact?: boolean;
+  /** Needs an account. Hidden from guests so the sidebar only offers what works. */
+  private?: boolean;
 };
 
 const MAIN_NAV: NavItem[] = [
@@ -70,8 +72,8 @@ const MAIN_NAV: NavItem[] = [
   { name: "Explore", href: "/explore", icon: Compass },
   { name: "Events", href: "/events", icon: CalendarDays },
   { name: "Communities", href: "/communities", icon: UsersRound },
-  { name: "Messages", href: "/messages", icon: MessageCircle },
-  { name: "Notifications", href: "/notifications", icon: Bell },
+  { name: "Messages", href: "/messages", icon: MessageCircle, private: true },
+  { name: "Notifications", href: "/notifications", icon: Bell, private: true },
 ];
 
 const MY_EVENTS_NAV = [
@@ -168,9 +170,14 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
   const isMessagesRoute = pathname?.startsWith("/messages") ?? false;
   const isChatRoute = /^\/messages\/[^/]+$/.test(pathname ?? "");
   const router = useRouter();
-  const { user, role } = useSessionUser();
+  const { user, role, ready } = useSessionUser();
   const { open: openComposer, openStory } = useComposer();
   const { theme, toggleTheme } = useTheme();
+
+  /* Account-only destinations (Messages, Notifications, My events, the account
+     menu). Kept visible until the session has been read from storage so a
+     signed-in user never sees the guest navigation flash in and out. */
+  const showAccountNav = !ready || Boolean(user);
 
   /* Wake the API as soon as the app boots.
    *
@@ -193,7 +200,9 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
     api.get("/health").catch(() => {});
   }, []);
 
-  // Communities = organizations the user follows (real follows only)
+  // Communities = organizations the user follows (real follows only).
+  // Keyed on the user id only: this list does not change between routes, and
+  // refetching it on every navigation was one wasted request per page view.
   useEffect(() => {
     const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
     if (!token) {
@@ -204,7 +213,7 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
       .get("/organizations/mine/followed")
       .then((res) => setCommunities(res.data?.organizations || []))
       .catch(() => setCommunities([]));
-  }, [user, pathname]);
+  }, [user?._id]);
 
   const handleCreateEvent = () => {
     if (!role) {
@@ -267,7 +276,7 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
 
         <nav className="flex-1 overflow-y-auto px-3 py-4">
           <ul className="space-y-0.5">
-            {MAIN_NAV.map((item) => (
+            {MAIN_NAV.filter((item) => !item.private || showAccountNav).map((item) => (
               <li key={item.name}>
                 <Link
                   href={item.href!}
@@ -285,28 +294,33 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
             ))}
           </ul>
 
-          {/* MY EVENTS */}
-          <p className="mb-1.5 mt-6 px-3.5 text-[11px] font-bold uppercase tracking-widest text-muted-foreground/70">
-            My events
-          </p>
-          <ul className="space-y-0.5">
-            {MY_EVENTS_NAV.map((item) => (
-              <li key={item.name}>
-                <Link
-                  href={item.href}
-                  className={cn(
-                    "flex items-center gap-3 rounded-lg px-3.5 py-2 text-[13px] font-medium transition-colors",
-                    pathname.startsWith(item.match)
-                      ? "bg-primary/10 font-semibold text-primary"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                  )}
-                >
-                  <item.icon className="h-4 w-4" />
-                  {item.name}
-                </Link>
-              </li>
-            ))}
-          </ul>
+          {/* MY EVENTS — account-only, so guests are not sent to the login page
+              by a sidebar link */}
+          {showAccountNav && (
+            <>
+              <p className="mb-1.5 mt-6 px-3.5 text-[11px] font-bold uppercase tracking-widest text-muted-foreground/70">
+                My events
+              </p>
+              <ul className="space-y-0.5">
+                {MY_EVENTS_NAV.map((item) => (
+                  <li key={item.name}>
+                    <Link
+                      href={item.href}
+                      className={cn(
+                        "flex items-center gap-3 rounded-lg px-3.5 py-2 text-[13px] font-medium transition-colors",
+                        pathname.startsWith(item.match)
+                          ? "bg-primary/10 font-semibold text-primary"
+                          : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                      )}
+                    >
+                      <item.icon className="h-4 w-4" />
+                      {item.name}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
 
           {/* COMMUNITIES — only real follows */}
           {communities.length > 0 && (
@@ -343,7 +357,7 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
 
         {/* Account */}
         <div className="border-t border-border p-3">
-          {user ? (
+          {showAccountNav ? (
             <AccountMenu>
               <button
                 type="button"
@@ -351,11 +365,13 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
               >
                 <AccountAvatar />
                 <span className="min-w-0 flex-1">
+                  {/* Optional chaining: for the one render before the session is
+                      read from storage this block is shown with no user yet. */}
                   <span className="block truncate text-sm font-semibold text-foreground">
-                    {user.firstName} {user.lastName}
+                    {user?.firstName} {user?.lastName}
                   </span>
                   <span className="block truncate text-xs text-muted-foreground">
-                    @{user.username || user.email?.split("@")[0]}
+                    @{user?.username || user?.email?.split("@")[0]}
                   </span>
                 </span>
                 <ChevronUp className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -419,17 +435,24 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
                 <Search className="h-5 w-5" />
               </Link>
 
-              {/* Account (desktop) */}
+              {/* Account (desktop). A guest gets a sign-in button rather than an
+                  avatar opening a menu of pages they cannot use. */}
               <div className="hidden lg:block">
-                <AccountMenu>
-                  <button
-                    type="button"
-                    aria-label="Account menu"
-                    className="ml-1 rounded-full ring-offset-2 transition-all hover:ring-2 hover:ring-primary/40"
-                  >
-                    <AccountAvatar />
-                  </button>
-                </AccountMenu>
+                {showAccountNav ? (
+                  <AccountMenu>
+                    <button
+                      type="button"
+                      aria-label="Account menu"
+                      className="ml-1 rounded-full ring-offset-2 transition-all hover:ring-2 hover:ring-primary/40"
+                    >
+                      <AccountAvatar />
+                    </button>
+                  </AccountMenu>
+                ) : (
+                  <Button asChild size="sm" variant="outline" className="ml-1">
+                    <Link href="/login">Sign in</Link>
+                  </Button>
+                )}
               </div>
             </div>
           </div>
@@ -488,8 +511,10 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
             </CreateMenu>
           </div>
 
-          {/* Tickets — one tap from anywhere on mobile (Claude #3) */}
-          {user ? (
+          {/* Tickets — one tap from anywhere on mobile (Claude #3).
+              A guest gets Events here instead: the public listing is the thing
+              they came for, and this slot used to be a second link to /login. */}
+          {showAccountNav ? (
             <MobileNavItem
               icon={Ticket}
               label="Tickets"
@@ -497,14 +522,19 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
               active={pathname.startsWith("/user/registrations")}
             />
           ) : (
-            <MobileNavItem icon={UserRound} label="Sign in" href="/login" active={false} />
+            <MobileNavItem
+              icon={CalendarDays}
+              label="Events"
+              href="/events"
+              active={pathname.startsWith("/events")}
+            />
           )}
 
           {/* Profile — avatar with dropdown (replaces Inbox in bottom nav).
               Inbox now lives at topmost right corner (header), per latest ask.
               Tapping avatar opens the account menu: Your Profile, My Organizations,
               Organizer Dashboard, Saved, Liked, Notifications, etc. */}
-          {user ? (
+          {showAccountNav ? (
             <AccountMenu>
               <button
                 type="button"
@@ -528,7 +558,7 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
               </button>
             </AccountMenu>
           ) : (
-            <MobileNavItem icon={UserRound} label="Profile" href="/login" active={false} />
+            <MobileNavItem icon={UserRound} label="Sign in" href="/login" active={false} />
           )}
         </div>
       </nav>

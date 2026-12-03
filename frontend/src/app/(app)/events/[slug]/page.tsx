@@ -529,7 +529,9 @@ export default function EventDetailPage() {
     if (userTicket?.checkedIn) return { label: "You're in — Live activities", disabled: false, action: () => router.push(`/events/${slug}/live`) };
     if (userTicket) return { label: "View My Ticket", disabled: false, action: () => setShowTicketModal(true) };
     if (userRegistered) return { label: "Registered — Awaiting ticket", disabled: ticketLoading, action: ticketLoading ? undefined : () => fetchRegistrationStatus(), loading: ticketLoading };
-    if (isFull) return { label: "Event Full — Join waitlist", disabled: true };
+    /* No waitlist exists yet, so the old label promised an action the disabled
+       button could not perform. */
+    if (isFull) return { label: "Event full", disabled: true };
     return { label: isFree ? "Register Now" : `Register Now — ₹${event.price}`, disabled: false, action: handleRegisterClick };
   };
   const cta = registerCta();
@@ -679,7 +681,7 @@ export default function EventDetailPage() {
           </div>
         )}
 
-        <div className="mx-auto grid max-w-[1280px] gap-8 px-4 py-8 sm:px-6 lg:grid-cols-3 lg:px-8" style={{ marginLeft: "-9px" }}>
+        <div className="mx-auto grid max-w-[1280px] gap-8 px-4 py-8 sm:px-6 lg:grid-cols-3 lg:px-8">
           <div className="space-y-8 lg:col-span-2">
             <section className="rounded-[1.125rem] border border-[#E4E9F4] bg-white p-6 shadow-[0px_4px_16px_rgba(24,39,75,0.04)] dark:border-[#262626] dark:bg-[#0a0a0a]">
               <h2 className="text-[20px] font-semibold leading-7 tracking-[-0.01em] text-[#0B1235] dark:text-[#ededed]" style={{ fontFamily: "Inter, sans-serif" }}>About this event</h2>
@@ -937,9 +939,9 @@ export default function EventDetailPage() {
                 <span className="mt-3 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] px-3 py-1 text-[12px] font-semibold text-[#2563FF]">Active — show at entry</span>
               )}
               {ticketFetchError && <p className="mt-3 text-center text-[12px] text-[#f87171]">{ticketFetchError}</p>}
-              <a href={userTicket.qrCode} download={`eventhub-ticket-${event.slug}.png`} className="mt-4">
-                <Button variant="outline" size="sm" className="h-10 rounded-[10px] border-[#E4E9F4] bg-white dark:border-[#262626] dark:bg-black"><Download className="mr-2 h-4 w-4" /> Download QR</Button>
-              </a>
+              <Button variant="outline" size="sm" asChild className="mt-4 h-10 rounded-[10px] border-[#E4E9F4] bg-white dark:border-[#262626] dark:bg-black">
+                <a href={userTicket.qrCode} download={`eventhub-ticket-${event.slug}.png`}><Download className="mr-2 h-4 w-4" /> Download QR</a>
+              </Button>
               <Button variant="ghost" size="sm" className="mt-2 h-9 text-[12px]" onClick={() => { setShowTicketModal(false); fetchRegistrationStatus(); }}>
                 Done
               </Button>

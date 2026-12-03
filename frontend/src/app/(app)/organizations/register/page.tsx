@@ -8,6 +8,8 @@ import { api } from "@/utils/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SignInRequired } from "@/components/states";
+import { useSessionUser } from "@/components/shell/use-session-user";
 import {
   Building2,
   GraduationCap,
@@ -80,6 +82,7 @@ const STATES = [
 
 export default function RegisterOrganizationPage() {
   const router = useRouter();
+  const { user, ready } = useSessionUser();
   const [step, setStep] = useState<Step>(1);
   const [saving, setSaving] = useState(false);
   const [parentSearch, setParentSearch] = useState("");
@@ -299,6 +302,21 @@ export default function RegisterOrganizationPage() {
       setSaving(false);
     }
   };
+
+  /* A registration request belongs to an account, so submitting without one
+     could only fail at the last step. Say so before the form is filled in. */
+  if (ready && !user) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-16">
+        <h1 className="text-[24px] font-semibold tracking-tight text-slate-900 dark:text-white">Register an organization</h1>
+        <SignInRequired
+          className="mt-6"
+          title="Sign in to register an organization"
+          description="Your request is tied to your account, so sign in first — then pick up the form right where you left it."
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#f8fafc] dark:bg-[#f8fafc] dark:bg-[#0a0a0c] text-slate-900 dark:text-white">

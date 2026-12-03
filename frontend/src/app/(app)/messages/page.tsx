@@ -22,6 +22,7 @@ import {
   type InboxTab,
 } from "@/components/messages/conversation-list";
 import { Button } from "@/components/ui/button";
+import { SignInRequired } from "@/components/states";
 import { TeamCreateSheet } from "@/components/messages/team-create-sheet";
 import { useConversationSearch, useInbox, useResolveConversation, useUnread } from "@/hooks/use-messages";
 import { useDmSocket } from "@/hooks/use-dm-socket";
@@ -117,6 +118,21 @@ function MessagesInbox() {
     return (
       <div className="h-full p-3">
         <ConversationListSkeleton />
+      </div>
+    );
+  }
+
+  /* A guest who opens /messages by link: the inbox is account-only, so say so
+     instead of showing a failed-load error with a retry that cannot help. */
+  if (!user) {
+    return (
+      <div className="mx-auto max-w-2xl px-3 py-5 sm:px-6">
+        <h1 className="text-2xl font-extrabold tracking-tight text-foreground">Messages</h1>
+        <SignInRequired
+          className="mt-5"
+          title="Sign in to see your messages"
+          description="Direct messages and team chats are private to your account."
+        />
       </div>
     );
   }

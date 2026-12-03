@@ -332,11 +332,11 @@ export default function MyRegistrationsPage() {
                   Active — show at entry
                 </span>
               )}
-              <a href={ticketModal.qrCode} download="eventhub-ticket.png">
-                <Button variant="outline" size="sm" className="mt-4">
+              <Button variant="outline" size="sm" asChild className="mt-4">
+                <a href={ticketModal.qrCode} download="eventhub-ticket.png">
                   Download QR
-                </Button>
-              </a>
+                </a>
+              </Button>
             </div>
           )}
         </DialogContent>

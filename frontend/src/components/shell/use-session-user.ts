@@ -118,6 +118,12 @@ export function useSessionUser() {
   const [role, setRole] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const lastFocusSyncRef = useRef(0);
+  /* The raw storage strings last turned into state. Every SESSION_EVENT and
+   * every window focus used to parse a NEW object and hand it to setUser, so
+   * every consumer of this hook re-rendered — and any effect keyed on `user`
+   * ran again — even when nothing in storage had changed. */
+  const lastRawRef = useRef<string | null>(null);
+  const lastRoleRef = useRef<string | null>(null);
 
   useEffect(() => {
     const syncFromStorage = () => {
@@ -125,13 +131,23 @@ export function useSessionUser() {
         const token = localStorage.getItem("token");
         const storedRole = localStorage.getItem("role");
         const raw = localStorage.getItem("user");
-        const stored = token && raw ? normalizeUser(JSON.parse(raw)) : null;
-        setUser(stored);
-        if (stored && (!stored.profile || typeof stored.isSuperAdmin !== "boolean")) {
-          void syncCanonicalUser(true); // force when profile missing
+        const nextRaw = token && raw ? raw : null;
+        if (nextRaw !== lastRawRef.current) {
+          lastRawRef.current = nextRaw;
+          const stored = nextRaw ? normalizeUser(JSON.parse(nextRaw)) : null;
+          setUser(stored);
+          if (stored && (!stored.profile || typeof stored.isSuperAdmin !== "boolean")) {
+            void syncCanonicalUser(true); // force when profile missing
+          }
         }
-        setRole(token ? storedRole : null);
+        const nextRole = token ? storedRole : null;
+        if (nextRole !== lastRoleRef.current) {
+          lastRoleRef.current = nextRole;
+          setRole(nextRole);
+        }
       } catch {
+        lastRawRef.current = null;
+        lastRoleRef.current = null;
         setUser(null);
         setRole(null);
       } finally {

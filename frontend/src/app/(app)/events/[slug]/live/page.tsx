@@ -45,7 +45,7 @@ function LiveEventView() {
     status, offset, state, join, setReady,
     answerQuestion, answerResult, reveal,
     submitQA, upvoteQA, sendChat,
-  } = useLiveEvent(user?._id);
+  } = useLiveEvent(user?._id, ready && Boolean(user));
 
   const [event, setEvent] = useState<any>(null);
   const [loading, setLoading] = useState(true);

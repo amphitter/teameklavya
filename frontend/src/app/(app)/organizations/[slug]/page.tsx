@@ -600,9 +600,12 @@ export default function OrganizationProfilePage() {
                                   <div className="mt-1 text-[11px] text-slate-500 dark:text-[#71717a]">{child.followerCount} members</div>
                                 ) : null}
                               </div>
-                              <button className="mt-2 w-full rounded-[8px] bg-[#3b82f6] px-3 py-1.5 text-[11px] font-medium text-white hover:bg-[#2563eb] transition-colors">
-                                Follow
-                              </button>
+                              {/* The whole card is the link, so this is a label,
+                                  not a control: a <button> inside an <a> is
+                                  invalid HTML and read as a dead "Follow". */}
+                              <span className="mt-2 block w-full rounded-[8px] bg-[#3b82f6] px-3 py-1.5 text-center text-[11px] font-medium text-white">
+                                View
+                              </span>
                             </div>
                           </Link>
                         ))}

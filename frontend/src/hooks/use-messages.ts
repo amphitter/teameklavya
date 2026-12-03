@@ -185,6 +185,13 @@ export function useInbox(view: "all" | "unread" | "archived"): UseInboxResult {
   useEffect(() => {
     let alive = true;
 
+    /* No session → the inbox endpoint can only 401. Skip the request (and the
+       disk read) entirely; the page renders its sign-in state. */
+    if (typeof window === "undefined" || !localStorage.getItem("token")) {
+      setLoading(false);
+      return;
+    }
+
     /* §"messages load slowly" — THE NETWORK REQUEST STARTS FIRST.
      *
      * This used to `await readCachedInbox()` and only then call refresh(),

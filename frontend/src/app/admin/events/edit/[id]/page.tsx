@@ -103,11 +103,11 @@ export default function EditEventPage() {
           <p className="text-sm text-muted-foreground">Editing as organizer</p>
         </div>
         {slug && (
-          <Link href={`/events/${slug}`} target="_blank">
-            <Button variant="outline" className="shrink-0">
+          <Button variant="outline" asChild className="shrink-0">
+            <Link href={`/events/${slug}`} target="_blank" rel="noopener noreferrer">
               <ExternalLink className="mr-2 h-4 w-4" /> View public page
-            </Button>
-          </Link>
+            </Link>
+          </Button>
         )}
       </div>
 

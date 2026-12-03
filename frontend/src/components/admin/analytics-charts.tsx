@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { BarChart3, Loader2 } from "lucide-react";
 import { api } from "@/utils/api";
+import { readSnapshot, writeSnapshot } from "@/lib/snapshot";
 
 /* ── Line + area chart (pure SVG, responsive via viewBox) ── */
 export function TrendChart({
@@ -106,17 +107,35 @@ interface Analytics {
   categoryBreakdown: { category: string; count: number }[];
 }
 
+const SNAPSHOT_KEY = "admin-analytics";
+
 export function AnalyticsCharts() {
-  const [analytics, setAnalytics] = useState<Analytics | null>(null);
-  const [loading, setLoading] = useState(true);
+  /* The charts re-fetched and showed a spinner on every dashboard visit. Start
+     from the last payload and refresh behind it. */
+  const [seed] = useState(() => readSnapshot<Analytics>(SNAPSHOT_KEY));
+  const [analytics, setAnalytics] = useState<Analytics | null>(seed ?? null);
+  const [loading, setLoading] = useState(!seed);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    let active = true;
     api
       .get("/admin/analytics")
-      .then((r) => setAnalytics(r.data?.analytics || null))
-      .catch(() => setFailed(true))
-      .finally(() => setLoading(false));
+      .then((r) => {
+        const next: Analytics | null = r.data?.analytics || null;
+        if (next) writeSnapshot(SNAPSHOT_KEY, next);
+        if (active) setAnalytics(next);
+      })
+      // A background refresh that fails keeps the charts that are on screen.
+      .catch(() => {
+        if (active && !readSnapshot<Analytics>(SNAPSHOT_KEY)) setFailed(true);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   if (loading) {

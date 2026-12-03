@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/utils/api";
+import { SITE_URL } from "@/config/urls";
 import { compressFor } from "@/utils/compress-image";
 import { queryClient } from "@/lib/query";
 import { cn } from "@/lib/utils";
@@ -680,8 +681,14 @@ export function StoryCreator({
           <h2 className="text-lg font-extrabold text-white">Stories are created on the phone</h2>
           <p className="max-w-xs text-[13px] leading-relaxed text-white/70">
             The story editor is built around a camera, your gallery and touch gestures — drag, pinch and draw
-            with your finger. Open <span className="font-bold text-white">eventhub.app</span> on your phone,
-            or tap the story ring there.
+            with your finger. Open{" "}
+            {/* Show the host the user is actually on, so this stays correct on
+                preview deployments too. The server renders the configured site
+                host; suppressHydrationWarning covers the case where they differ. */}
+            <span className="font-bold text-white" suppressHydrationWarning>
+              {typeof window !== "undefined" ? window.location.host : SITE_URL.replace(/^https?:\/\//, "")}
+            </span>{" "}
+            on your phone, or tap the story ring there.
           </p>
           <button
             type="button"

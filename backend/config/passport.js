@@ -2,12 +2,9 @@ const passport = require('passport');
 const GoogleStrategy = require('passport-google-oauth20').Strategy;
 const User = require('../models/user.model');
 const { generateToken } = require('../utils/crypto');
+const { googleOAuthConfigured, missingGoogleOAuthVars } = require('./google-oauth');
 
-passport.use(new GoogleStrategy({
-  clientID: process.env.GOOGLE_CLIENT_ID,
-  clientSecret: process.env.GOOGLE_CLIENT_SECRET,
-  callbackURL: process.env.GOOGLE_CALLBACK_URL
-}, async (accessToken, refreshToken, profile, done) => {
+async function verifyGoogleProfile(accessToken, refreshToken, profile, done) {
   try {
     // profile.emails[0].value
     const email = profile.emails?.[0]?.value?.toLowerCase();
@@ -34,6 +31,22 @@ passport.use(new GoogleStrategy({
   } catch (err) {
     return done(err, null);
   }
-}));
+}
+
+// Register the strategy only when it is fully configured. Constructing it with
+// missing credentials throws at require() time and takes the whole server down
+// before it can bind a port — see config/google-oauth.js.
+if (googleOAuthConfigured()) {
+  passport.use(new GoogleStrategy({
+    clientID: process.env.GOOGLE_CLIENT_ID,
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+    callbackURL: process.env.GOOGLE_CALLBACK_URL
+  }, verifyGoogleProfile));
+} else {
+  console.warn(
+    `[auth] Google sign-in disabled — missing ${missingGoogleOAuthVars().join(', ')}. ` +
+      'Email/password auth is unaffected; /api/auth/google returns 503 until they are set.'
+  );
+}
 
 module.exports = passport;

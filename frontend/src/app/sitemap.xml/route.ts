@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { api } from "@/utils/api";
+import { SITE_URL } from "@/config/urls";
 
 interface EventItem {
   slug: string;
@@ -14,7 +15,7 @@ interface EventsPageResponse {
 }
 
 export async function GET() {
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
+  const baseUrl = SITE_URL;
 
   let events: EventItem[] = [];
 

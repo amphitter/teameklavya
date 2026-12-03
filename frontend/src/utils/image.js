@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { API_FALLBACK_ORIGIN } from "@/config/urls";
 
 // Build a fully-qualified image URL from a possibly-relative path
 export const getImageUrl = (imagePath) => {
@@ -11,7 +12,7 @@ export const getImageUrl = (imagePath) => {
     const baseURL =
       process.env.NEXT_PUBLIC_API_URL === "same-origin"
         ? ""
-        : process.env.NEXT_PUBLIC_API_URL || "https://api.teameklavya.xyz";
+        : process.env.NEXT_PUBLIC_API_URL || API_FALLBACK_ORIGIN;
     return `${baseURL}${imagePath}`;
   }
   return imagePath;

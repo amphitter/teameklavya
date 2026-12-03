@@ -5,6 +5,7 @@ const User = require('../models/user.model');
 const emailService = require('../services/email.service');
 const templates = require('../services/emailTemplates');
 const { generateToken, generateOTP } = require('../utils/crypto');
+const { frontendBaseUrl } = require('../utils/frontend-url');
 const { isSuperAdminUser } = require('../services/ownership.service');
 
 const OTP_TTL_MINUTES = Number(process.env.OTP_TTL_MINUTES || 10);
@@ -51,7 +52,7 @@ exports.signup = async (req, res) => {
        So delivery is reported, not fatal. The response tells the client
        whether the mail went out, which is safe here — the user just created
        this account themselves, so there is nothing to enumerate. */
-    const verifyUrl = `${process.env.FRONTEND_URL}/verify-email?token=${verifyToken}&email=${encodeURIComponent(email)}`;
+    const verifyUrl = `${frontendBaseUrl()}/verify-email?token=${verifyToken}&email=${encodeURIComponent(email)}`;
 
     let emailSent = true;
     try {
@@ -126,7 +127,7 @@ exports.resendVerification = async (req, res) => {
     user.emailVerifyExpires = new Date(Date.now() + 24 * 3600 * 1000);
     await user.save();
 
-    const verifyUrl = `${process.env.FRONTEND_URL}/verify-email?token=${user.emailVerifyToken}&email=${encodeURIComponent(email)}`;
+    const verifyUrl = `${frontendBaseUrl()}/verify-email?token=${user.emailVerifyToken}&email=${encodeURIComponent(email)}`;
 
     await exports.sendVerificationEmail(user, verifyUrl);
     return res.json({ message: GENERIC });
@@ -154,7 +155,7 @@ exports.verifyEmail = async (req, res) => {
     await user.save();
 
     // Redirect to frontend success page or return JSON
-    return res.redirect(`${process.env.FRONTEND_URL}/verify-success`);
+    return res.redirect(`${frontendBaseUrl()}/verify-success`);
   } catch (err) {
     console.error(err);
     return res.status(500).send('Server error');

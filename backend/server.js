@@ -84,38 +84,9 @@ app.set('trust proxy', trustProxyValue);
 // 🧰 CORS — MUST be before rate limiting and auth (Priority 1 fix)
 // Supports multiple origins via comma-separated FRONTEND_URL
 // Normalizes trailing slashes and auto-includes apex + www variants
+// (see config/cors-origins.js)
 // ────────────────────────────────────────────────────────────
-function normalizeOrigin(o) {
-  if (!o) return null;
-  let s = String(o).trim().replace(/\/+$/, '');
-  if (!s) return null;
-  if (!/^https?:\/\//i.test(s)) return null;
-  return s;
-}
-
-function expandOrigins(origins) {
-  const set = new Set();
-  for (const raw of origins) {
-    const norm = normalizeOrigin(raw);
-    if (!norm) continue;
-    set.add(norm);
-    try {
-      const url = new URL(norm);
-      const host = url.hostname;
-      if (host === 'teameklavya.xyz') {
-        set.add(`${url.protocol}//www.teameklavya.xyz`);
-      } else if (host === 'www.teameklavya.xyz') {
-        set.add(`${url.protocol}//teameklavya.xyz`);
-      }
-    } catch {}
-  }
-  if (process.env.NODE_ENV !== 'production') {
-    set.add('http://localhost:3000');
-    set.add('http://localhost:3100');
-    set.add('http://127.0.0.1:3000');
-  }
-  return Array.from(set);
-}
+const { expandOrigins } = require('./config/cors-origins');
 
 const rawOrigins = (process.env.FRONTEND_URL || 'http://localhost:3000')
   .split(',')
@@ -123,6 +94,22 @@ const rawOrigins = (process.env.FRONTEND_URL || 'http://localhost:3000')
   .filter(Boolean);
 
 const allowedOrigins = expandOrigins(rawOrigins);
+
+// A production deploy with FRONTEND_URL unset (or left on http://) blocks every
+// browser request. That is the single most common "the site is down" report, so
+// say it loudly at boot instead of leaving it to the first failed preflight.
+if (process.env.NODE_ENV === 'production') {
+  if (!process.env.FRONTEND_URL) {
+    console.warn(
+      '[cors] WARNING: FRONTEND_URL is not set in production — every browser request will be blocked. ' +
+        'Set it to your frontend URL, e.g. https://eventhub.ayanam.in'
+    );
+  } else if (rawOrigins.some((o) => /^http:\/\//i.test(o))) {
+    console.warn(
+      `[cors] WARNING: FRONTEND_URL contains a non-HTTPS origin (${rawOrigins.join(', ')}) in production.`
+    );
+  }
+}
 
 console.log(`[cors] Allowed origins: ${allowedOrigins.join(', ')} (trust proxy=${trustProxyValue})`);
 

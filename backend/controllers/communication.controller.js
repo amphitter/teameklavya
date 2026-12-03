@@ -10,6 +10,7 @@ const { canManageEvent } = require("../middleware/auth.middleware");
 const templates = require("../services/emailTemplates");
 const { sendTrackedCommunication, communicationPage } = require("../services/communication.service");
 const { parseLimit, isCursorRequest, withCursor, buildPage, cursorFor } = require("../repositories/cursor");
+const { frontendBaseUrl } = require("../utils/frontend-url");
 
 const MAX_EVENT_RECIPIENTS = 500;
 const MAX_SUBJECT_LENGTH = 180;
@@ -30,8 +31,9 @@ function campaignContentOrRespond(req, res) {
 }
 
 function eventPageUrl(event) {
-  if (!event?.slug || !process.env.FRONTEND_URL) return undefined;
-  const base = String(process.env.FRONTEND_URL).replace(/\/+$/, "");
+  if (!event?.slug) return undefined;
+  const base = frontendBaseUrl();
+  if (!base) return undefined;
   return `${base}/events/${encodeURIComponent(event.slug)}`;
 }
 

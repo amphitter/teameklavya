@@ -1,4 +1,5 @@
 import axios from "axios";
+import { API_FALLBACK_ORIGIN } from "@/config/urls";
 
 /**
  * Where the API lives.
@@ -14,7 +15,7 @@ import axios from "axios";
 export const SAME_ORIGIN = process.env.NEXT_PUBLIC_API_URL === "same-origin";
 
 const RAW = process.env.NEXT_PUBLIC_API_URL;
-const FALLBACK = "https://api.teameklavya.xyz";
+const FALLBACK = API_FALLBACK_ORIGIN;
 
 const API_BASE = SAME_ORIGIN ? "/api" : RAW ? `${RAW}/api` : `${FALLBACK}/api`;
 

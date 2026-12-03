@@ -3,6 +3,8 @@
  * No external dependency — pure string building per RFC 5545.
  */
 
+const { frontendBaseUrl } = require("./frontend-url");
+
 function formatDateUTC(date) {
   const d = new Date(date);
   const pad = (n) => String(n).padStart(2, "0");
@@ -35,7 +37,12 @@ function generateEventICS(event) {
   const title = escapeText(event.title || "EventHub Event");
   const description = escapeText(event.description || "");
   const location = escapeText(event.venue || (event.eventType === "online" ? "Online" : ""));
-  const url = event.slug ? `https://eventhub.app/events/${event.slug}` : "";
+  // The event-page link inside the calendar invite. Built from FRONTEND_URL so
+  // it follows the deployed domain: this used to be a hard-coded
+  // https://eventhub.app, which pointed every invite at a host that does not
+  // exist. Omitted (rather than wrong) when FRONTEND_URL is not configured.
+  const base = frontendBaseUrl();
+  const url = event.slug && base ? `${base}/events/${event.slug}` : "";
 
   const lines = [
     "BEGIN:VCALENDAR",

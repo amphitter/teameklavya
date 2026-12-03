@@ -2,6 +2,8 @@
 // Discover → Event view → Register → Ticket → Check-in → Memory → Follow
 // No PII, no passwords, only event IDs and action types. Respects no tracking if user opts out.
 
+import { API_ORIGIN } from "@/utils/api";
+
 type FunnelStep = "discover" | "event_view" | "register" | "ticket" | "checkin" | "memory" | "follow" | "search" | "explore";
 
 interface FunnelEvent {
@@ -46,7 +48,9 @@ function flush() {
   if (!ENABLED) return; // No endpoint — silently drop, no 404
 
   try {
-    fetch(`${process.env.NEXT_PUBLIC_API_URL || ""}/api/analytics/funnel`, {
+    // API_ORIGIN, not the raw env var: it already resolves same-origin mode
+    // and the production fallback, so enabling this never posts to a 404.
+    fetch(`${API_ORIGIN}/api/analytics/funnel`, {
       method: "POST",
       keepalive: true,
       headers: { "Content-Type": "application/json" },

@@ -51,9 +51,20 @@ async function run() {
 
   // 2. Origin allowlist normalization
   sec("2. Origin allowlist normalization (Priority 1)");
-  ok("normalizeOrigin function exists", serverSrc.includes("function normalizeOrigin"));
-  ok("expandOrigins auto-includes apex and www", serverSrc.includes("teameklavya.xyz") && serverSrc.includes("www.teameklavya.xyz"));
-  ok("Strips trailing slashes", serverSrc.includes("replace(/\\/+$/, '')") || serverSrc.includes("replace(/\\/+$/"));
+  // The allowlist lives in config/cors-origins.js so it can be unit tested
+  // without booting the server (see tests/domain-config.selftest.js).
+  const corsOriginsSrc = read(path.join(ROOT, "config/cors-origins.js"));
+  ok("normalizeOrigin function exists", corsOriginsSrc.includes("function normalizeOrigin"));
+  ok(
+    "expandOrigins auto-includes apex and www for ANY domain",
+    corsOriginsSrc.includes("function expandOrigins") &&
+      corsOriginsSrc.includes("//www.${host}") &&
+      corsOriginsSrc.includes("host.slice(4)"),
+    "must pair host ⇄ www.host generically, not for one hard-coded domain"
+  );
+  ok("server.js uses the shared allowlist module", serverSrc.includes("require('./config/cors-origins')"));
+  ok("No hard-coded domain in the CORS allowlist", !/teameklavya\.xyz/.test(serverSrc));
+  ok("Strips trailing slashes", corsOriginsSrc.includes("replace(/\\/+$/, '')"));
   ok("Allowed origins logged", serverSrc.includes("[cors] Allowed origins"));
 
   // 3. Rate limiter split

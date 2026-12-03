@@ -21,6 +21,7 @@ router.get("/responses/:eventId/count", registrationController.getRegistrationCo
 
 // Admin routes
 router.get("/responses/:eventId", requireAuth, requireEventManager, registrationController.getEventResponses);
+router.get("/responses/:eventId/export/columns", requireAuth, requireEventManager, registrationController.getExportColumns);
 router.get("/responses/:eventId/export", requireAuth, requireEventManager, registrationController.exportRegistrations);
 router.get("/responses/:id/stats", requireAuth, requireEventManager, registrationController.getRegistrationStats);
 

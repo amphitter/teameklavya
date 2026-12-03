@@ -11,7 +11,7 @@
  * Job 2 needs exactly ONE origin. Interpolating process.env.FRONTEND_URL
  * directly turns a multi-origin allowlist into
  *
- *   "https://eventhub.ayanam.in,https://www.eventhub.ayanam.in/verify-email?token=…"
+ *   "https://eventhub.aynam.in,https://www.eventhub.aynam.in/verify-email?token=…"
  *
  * — a dead link in a user's inbox. So every link builder goes through this
  * helper, which returns the first valid origin with trailing slashes stripped.
@@ -34,7 +34,7 @@ function frontendBaseUrl() {
     console.warn(
       '[frontend-url] FRONTEND_URL is not set (or has no http(s) origin) — ' +
         'email links and OAuth redirects will be relative and will not work. ' +
-        'Set FRONTEND_URL to your deployed frontend URL, e.g. https://eventhub.ayanam.in'
+        'Set FRONTEND_URL to your deployed frontend URL, e.g. https://eventhub.aynam.in'
     );
   }
 

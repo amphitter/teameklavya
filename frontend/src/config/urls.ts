@@ -13,8 +13,8 @@
 
 /** Public site origin — canonical URLs, Open Graph, sitemap. No trailing slash. */
 export const SITE_URL = (
-  process.env.NEXT_PUBLIC_SITE_URL || "https://eventhub.ayanam.in"
+  process.env.NEXT_PUBLIC_SITE_URL || "https://eventhub.aynam.in"
 ).replace(/\/+$/, "");
 
 /** API origin used only when NEXT_PUBLIC_API_URL is unset. No trailing slash. */
-export const API_FALLBACK_ORIGIN = "https://api.eventhub.ayanam.in";
+export const API_FALLBACK_ORIGIN = "https://api.eventhub.aynam.in";

@@ -102,7 +102,7 @@ if (process.env.NODE_ENV === 'production') {
   if (!process.env.FRONTEND_URL) {
     console.warn(
       '[cors] WARNING: FRONTEND_URL is not set in production — every browser request will be blocked. ' +
-        'Set it to your frontend URL, e.g. https://eventhub.ayanam.in'
+        'Set it to your frontend URL, e.g. https://eventhub.aynam.in'
     );
   } else if (rawOrigins.some((o) => /^http:\/\//i.test(o))) {
     console.warn(

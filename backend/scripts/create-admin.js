@@ -19,7 +19,7 @@ const bcrypt = require("bcryptjs");
   if (!email || !password) {
     console.error(
       "✖ ADMIN_EMAIL and ADMIN_PASSWORD environment variables are required.\n" +
-        "  Example: ADMIN_EMAIL=admin@ayanam.in ADMIN_PASSWORD='StrongPass123' node scripts/create-admin.js"
+        "  Example: ADMIN_EMAIL=admin@aynam.in ADMIN_PASSWORD='StrongPass123' node scripts/create-admin.js"
     );
     process.exit(1);
   }

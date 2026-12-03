@@ -12,8 +12,8 @@ configuration, not code, and they are much cheaper to catch before traffic.
 
 | Role | URL | Hosted on |
 |---|---|---|
-| Frontend | `https://eventhub.ayanam.in` | Vercel |
-| Backend API + Socket.IO | `https://api.eventhub.ayanam.in` | Render |
+| Frontend | `https://eventhub.aynam.in` | Vercel |
+| Backend API + Socket.IO | `https://api.eventhub.aynam.in` | Render |
 
 The application already defaults to these origins in code
 (`frontend/src/config/urls.ts`, `backend/config/cors-origins.js`), so a deploy
@@ -22,7 +22,7 @@ localhost. Set the variables anyway — see steps 6 and 7.
 
 ### DNS records
 
-Add these at the DNS provider for `ayanam.in` **after** adding each domain in
+Add these at the DNS provider for `aynam.in` **after** adding each domain in
 its dashboard, because both dashboards show the exact value to use.
 
 | Type | Name | Value | Points to |
@@ -30,8 +30,8 @@ its dashboard, because both dashboards show the exact value to use.
 | CNAME | `eventhub` | the target Vercel shows in **Settings → Domains** (e.g. `xxxxxxxx.vercel-dns-017.com`) | frontend |
 | CNAME | `api.eventhub` | your Render service hostname (e.g. `eventhub-api.onrender.com`) | backend |
 
-- `eventhub.ayanam.in` is a **subdomain**, so it takes a CNAME. An `A` record is
-  only needed for the zone root (`ayanam.in`) itself.
+- `eventhub.aynam.in` is a **subdomain**, so it takes a CNAME. An `A` record is
+  only needed for the zone root (`aynam.in`) itself.
 - **Cloudflare:** set both records to **DNS only** (grey cloud). Proxying them
   breaks certificate issuance on Vercel/Render and, on Render, the real client
   IP (set `TRUST_PROXY=2` if you do proxy).
@@ -122,7 +122,7 @@ Dashboard → copy Cloud Name, API Key, API Secret.
 
 ## 5. Resend
 
-1. Add and verify your sending domain — `ayanam.in` (required — Resend rejects
+1. Add and verify your sending domain — `aynam.in` (required — Resend rejects
    unverified senders). Resend will show the SPF/DKIM records to add at your DNS
    provider.
 2. Create an API key.
@@ -152,7 +152,7 @@ NODE_ENV=production
 PORT=5000
 MONGO_URI=<from step 2>
 JWT_SECRET=<from step 1>
-FRONTEND_URL=https://eventhub.ayanam.in
+FRONTEND_URL=https://eventhub.aynam.in
 SUPER_ADMIN_EMAIL=devanshsinghr00@gmail.com
 UPSTASH_REDIS_REST_URL=<from step 3>
 UPSTASH_REDIS_REST_TOKEN=<from step 3>
@@ -162,7 +162,7 @@ CLOUDINARY_CLOUD_NAME=<from step 4>
 CLOUDINARY_API_KEY=<from step 4>
 CLOUDINARY_API_SECRET=<from step 4>
 RESEND_API_KEY=<from step 5>
-EMAIL_FROM_ADDRESS=noreply@ayanam.in
+EMAIL_FROM_ADDRESS=noreply@aynam.in
 EMAIL_FROM_NAME=EventHub
 LOG_LEVEL=info
 SYNC_ENABLED=false
@@ -178,14 +178,14 @@ SYNC_ENABLED=false
 > affect events.
 
 4. **Create Web Service** → wait for the first deploy.
-5. **Settings → Custom Domains → + Add Custom Domain** → `api.eventhub.ayanam.in`,
+5. **Settings → Custom Domains → + Add Custom Domain** → `api.eventhub.aynam.in`,
    then create the CNAME from [Production domains](#-production-domains) and
    click **Verify**.
 
 ### 6.2 Verify
 
 ```bash
-curl https://api.eventhub.ayanam.in/api/health
+curl https://api.eventhub.aynam.in/api/health
 # expect: {"status":"ok",...}
 ```
 
@@ -217,8 +217,8 @@ npm run preflight
 3. **Environment Variables** — set for both Production and Preview:
 
 ```
-NEXT_PUBLIC_API_URL=https://api.eventhub.ayanam.in
-NEXT_PUBLIC_SITE_URL=https://eventhub.ayanam.in
+NEXT_PUBLIC_API_URL=https://api.eventhub.aynam.in
+NEXT_PUBLIC_SITE_URL=https://eventhub.aynam.in
 ```
 
 > ⚠️ **No trailing slash on `NEXT_PUBLIC_API_URL`.** This is the single most
@@ -233,12 +233,12 @@ NEXT_PUBLIC_SITE_URL=https://eventhub.ayanam.in
 > `FRONTEND_URL` on Render (comma-separated) — never the other way round.
 
 4. **Deploy.**
-5. **Settings → Domains → Add** → `eventhub.ayanam.in`, then create the CNAME
+5. **Settings → Domains → Add** → `eventhub.aynam.in`, then create the CNAME
    from [Production domains](#-production-domains). Vercel issues the
    certificate once DNS verifies.
 
 > `FRONTEND_URL` on Render must match the origin the browser actually uses. It
-> already does (`https://eventhub.ayanam.in`, from `render.yaml`), and the
+> already does (`https://eventhub.aynam.in`, from `render.yaml`), and the
 > matching `www.` origin is allowed automatically.
 
 ---
@@ -248,7 +248,7 @@ NEXT_PUBLIC_SITE_URL=https://eventhub.ayanam.in
 **Google Cloud Console → Credentials → OAuth 2.0 Client → Authorised redirect URIs:**
 
 ```
-https://api.eventhub.ayanam.in/api/auth/google/callback
+https://api.eventhub.aynam.in/api/auth/google/callback
 ```
 
 Then on Render set:
@@ -256,7 +256,7 @@ Then on Render set:
 ```
 GOOGLE_CLIENT_ID=...
 GOOGLE_CLIENT_SECRET=...
-GOOGLE_CALLBACK_URL=https://api.eventhub.ayanam.in/api/auth/google/callback
+GOOGLE_CALLBACK_URL=https://api.eventhub.aynam.in/api/auth/google/callback
 ```
 
 All three must match exactly, or Google returns `redirect_uri_mismatch`.
@@ -304,13 +304,13 @@ npm run test:all
 #    expect: 0 failed
 
 # 3. Health check against the live API
-curl -s https://api.eventhub.ayanam.in/api/health
-curl -s -o /dev/null -w "%{http_code}\n" https://api.eventhub.ayanam.in/api/events
+curl -s https://api.eventhub.aynam.in/api/health
+curl -s -o /dev/null -w "%{http_code}\n" https://api.eventhub.aynam.in/api/events
 #    expect: 200
 
 # 4. Load smoke test — 30s of realistic browse traffic
 npm run load-test -- --profile A \
-  --base-url https://api.eventhub.ayanam.in \
+  --base-url https://api.eventhub.aynam.in \
   --duration 30 --rps 20
 #    expect: 0% errors. Watch the p95 against the 600ms budget.
 #    NOTE: Render's free tier spins down when idle — warm it up first or the
@@ -371,7 +371,7 @@ authenticated write domains by user instead of IP.
 
 ```bash
 # Capture a real baseline so drift is detectable from here on
-npm run load-test -- --profile A --base-url https://api.eventhub.ayanam.in \
+npm run load-test -- --profile A --base-url https://api.eventhub.aynam.in \
   --duration 60 --rps 50 --json baseline.json
 
 # Later, compare against it

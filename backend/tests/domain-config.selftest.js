@@ -64,60 +64,60 @@ function run() {
 
   // ── 1. normalizeOrigin ────────────────────────────────────────────────
   sec("1. normalizeOrigin");
-  ok("strips trailing slashes", normalizeOrigin("https://eventhub.ayanam.in/") === "https://eventhub.ayanam.in");
-  ok("strips several trailing slashes", normalizeOrigin("https://eventhub.ayanam.in///") === "https://eventhub.ayanam.in");
-  ok("trims whitespace", normalizeOrigin("  https://eventhub.ayanam.in  ") === "https://eventhub.ayanam.in");
-  ok("rejects a bare host (no scheme)", normalizeOrigin("eventhub.ayanam.in") === null);
+  ok("strips trailing slashes", normalizeOrigin("https://eventhub.aynam.in/") === "https://eventhub.aynam.in");
+  ok("strips several trailing slashes", normalizeOrigin("https://eventhub.aynam.in///") === "https://eventhub.aynam.in");
+  ok("trims whitespace", normalizeOrigin("  https://eventhub.aynam.in  ") === "https://eventhub.aynam.in");
+  ok("rejects a bare host (no scheme)", normalizeOrigin("eventhub.aynam.in") === null);
   ok("rejects non-http schemes", normalizeOrigin("javascript:alert(1)") === null);
   ok("rejects empty / null", normalizeOrigin("") === null && normalizeOrigin(null) === null);
 
   // ── 2. expandOrigins — apex ⇄ www for ANY domain ──────────────────────
   sec("2. expandOrigins (apex ⇄ www)");
-  const apex = expandOrigins(["https://eventhub.ayanam.in"], { includeDev: false });
-  ok("allows the configured origin", has(apex, "https://eventhub.ayanam.in"), apex.join(","));
-  ok("also allows its www form", has(apex, "https://www.eventhub.ayanam.in"), apex.join(","));
+  const apex = expandOrigins(["https://eventhub.aynam.in"], { includeDev: false });
+  ok("allows the configured origin", has(apex, "https://eventhub.aynam.in"), apex.join(","));
+  ok("also allows its www form", has(apex, "https://www.eventhub.aynam.in"), apex.join(","));
   ok("exactly two origins, no extras", apex.length === 2, apex.join(","));
 
-  const www = expandOrigins(["https://www.eventhub.ayanam.in"], { includeDev: false });
-  ok("works in reverse (www → apex)", has(www, "https://eventhub.ayanam.in") && has(www, "https://www.eventhub.ayanam.in"), www.join(","));
+  const www = expandOrigins(["https://www.eventhub.aynam.in"], { includeDev: false });
+  ok("works in reverse (www → apex)", has(www, "https://eventhub.aynam.in") && has(www, "https://www.eventhub.aynam.in"), www.join(","));
 
   ok(
     "normalizes before expanding",
-    has(expandOrigins(["https://eventhub.ayanam.in/"], { includeDev: false }), "https://www.eventhub.ayanam.in")
+    has(expandOrigins(["https://eventhub.aynam.in/"], { includeDev: false }), "https://www.eventhub.aynam.in")
   );
 
-  const multi = expandOrigins(["https://eventhub.ayanam.in", "https://eventhub-git-main.vercel.app"], { includeDev: false });
+  const multi = expandOrigins(["https://eventhub.aynam.in", "https://eventhub-git-main.vercel.app"], { includeDev: false });
   ok("supports a comma-separated list", multi.length === 4, multi.join(","));
 
   // ── 3. expandOrigins — nothing else is trusted ────────────────────────
   sec("3. expandOrigins (least privilege)");
-  ok("does NOT trust a sibling subdomain", !has(apex, "https://evil.ayanam.in"));
-  ok("does NOT trust the API's own subdomain", !has(apex, "https://api.eventhub.ayanam.in"));
-  ok("does NOT trust http when https is configured", !has(apex, "http://eventhub.ayanam.in"));
-  ok("does NOT trust the apex zone", !has(apex, "https://ayanam.in"));
-  ok("drops malformed entries instead of throwing", expandOrigins(["eventhub.ayanam.in", "", "ftp://x.y"], { includeDev: false }).length === 0);
+  ok("does NOT trust a sibling subdomain", !has(apex, "https://evil.aynam.in"));
+  ok("does NOT trust the API's own subdomain", !has(apex, "https://api.eventhub.aynam.in"));
+  ok("does NOT trust http when https is configured", !has(apex, "http://eventhub.aynam.in"));
+  ok("does NOT trust the apex zone", !has(apex, "https://aynam.in"));
+  ok("drops malformed entries instead of throwing", expandOrigins(["eventhub.aynam.in", "", "ftp://x.y"], { includeDev: false }).length === 0);
 
   const local = expandOrigins(["http://localhost:3100", "http://127.0.0.1:3000"], { includeDev: false });
   ok("no www variant for localhost / IPs", local.length === 2, local.join(","));
 
-  const dev = expandOrigins(["https://eventhub.ayanam.in"], { includeDev: true });
+  const dev = expandOrigins(["https://eventhub.aynam.in"], { includeDev: true });
   ok("dev origins only when asked", has(dev, "http://localhost:3000") && !has(apex, "http://localhost:3000"));
 
   // ── 4. frontendBaseUrl — one origin for links ─────────────────────────
   sec("4. frontendBaseUrl");
-  withEnv({ FRONTEND_URL: "https://eventhub.ayanam.in", NODE_ENV: "production" }, () => {
-    ok("returns the configured origin", frontendBaseUrl() === "https://eventhub.ayanam.in");
+  withEnv({ FRONTEND_URL: "https://eventhub.aynam.in", NODE_ENV: "production" }, () => {
+    ok("returns the configured origin", frontendBaseUrl() === "https://eventhub.aynam.in");
   });
-  withEnv({ FRONTEND_URL: "https://eventhub.ayanam.in/", NODE_ENV: "production" }, () => {
-    ok("strips the trailing slash", frontendBaseUrl() === "https://eventhub.ayanam.in");
+  withEnv({ FRONTEND_URL: "https://eventhub.aynam.in/", NODE_ENV: "production" }, () => {
+    ok("strips the trailing slash", frontendBaseUrl() === "https://eventhub.aynam.in");
   });
-  withEnv({ FRONTEND_URL: "https://eventhub.ayanam.in,https://www.eventhub.ayanam.in", NODE_ENV: "production" }, () => {
-    ok("takes the FIRST origin of a comma list", frontendBaseUrl() === "https://eventhub.ayanam.in");
+  withEnv({ FRONTEND_URL: "https://eventhub.aynam.in,https://www.eventhub.aynam.in", NODE_ENV: "production" }, () => {
+    ok("takes the FIRST origin of a comma list", frontendBaseUrl() === "https://eventhub.aynam.in");
   });
   withEnv({ FRONTEND_URL: undefined, NODE_ENV: "test" }, () => {
     ok("returns '' when unset", frontendBaseUrl() === "");
   });
-  withEnv({ FRONTEND_URL: "eventhub.ayanam.in", NODE_ENV: "test" }, () => {
+  withEnv({ FRONTEND_URL: "eventhub.aynam.in", NODE_ENV: "test" }, () => {
     ok("returns '' when malformed", frontendBaseUrl() === "");
   });
 
@@ -130,9 +130,9 @@ function run() {
     title: "Demo",
     startDate: new Date("2026-01-01T10:00:00Z"),
   };
-  withEnv({ FRONTEND_URL: "https://eventhub.ayanam.in", NODE_ENV: "production" }, () => {
+  withEnv({ FRONTEND_URL: "https://eventhub.aynam.in", NODE_ENV: "production" }, () => {
     const ics = generateEventICS(sampleEvent);
-    ok("event link uses the configured frontend", ics.includes("URL:https://eventhub.ayanam.in/events/demo-event"), ics);
+    ok("event link uses the configured frontend", ics.includes("URL:https://eventhub.aynam.in/events/demo-event"), ics);
     ok("no hard-coded domain in the invite", !/eventhub\.app/.test(ics));
   });
   withEnv({ FRONTEND_URL: undefined, NODE_ENV: "test" }, () => {
@@ -178,7 +178,7 @@ function run() {
     {
       GOOGLE_CLIENT_ID: "id",
       GOOGLE_CLIENT_SECRET: "secret",
-      GOOGLE_CALLBACK_URL: "https://api.eventhub.ayanam.in/api/auth/google/callback",
+      GOOGLE_CALLBACK_URL: "https://api.eventhub.aynam.in/api/auth/google/callback",
     },
     () => {
       ok("reports configured when all three are present", googleOAuthConfigured() === true);
@@ -202,7 +202,7 @@ function run() {
     {
       GOOGLE_CLIENT_ID: "id",
       GOOGLE_CLIENT_SECRET: "secret",
-      GOOGLE_CALLBACK_URL: "https://api.eventhub.ayanam.in/api/auth/google/callback",
+      GOOGLE_CALLBACK_URL: "https://api.eventhub.aynam.in/api/auth/google/callback",
     },
     () => {
       let thrown = null;

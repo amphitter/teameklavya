@@ -7,9 +7,9 @@
  * normalised (trailing slashes stripped, must be http/https) and then paired
  * with its `www.` counterpart, so configuring either form of a host is enough:
  *
- *   FRONTEND_URL=https://eventhub.ayanam.in
- *     → https://eventhub.ayanam.in
- *     → https://www.eventhub.ayanam.in
+ *   FRONTEND_URL=https://eventhub.aynam.in
+ *     → https://eventhub.aynam.in
+ *     → https://www.eventhub.aynam.in
  *
  * This used to be hard-coded to a single domain (teameklavya.xyz). A domain
  * migration therefore dropped the www origin from the allowlist with no code

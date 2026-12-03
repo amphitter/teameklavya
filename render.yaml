@@ -45,10 +45,10 @@ services:
       # to users. Add more allowed origins with commas — the first one is the
       # one used in links. The matching www. origin is allowed automatically.
       - key: FRONTEND_URL
-        value: https://eventhub.ayanam.in
+        value: https://eventhub.aynam.in
       # Must match the Authorised redirect URI in Google Cloud Console exactly.
       - key: GOOGLE_CALLBACK_URL
-        value: https://api.eventhub.ayanam.in/api/auth/google/callback
+        value: https://api.eventhub.aynam.in/api/auth/google/callback
 
       # ── Secrets — Render marks these for manual entry ──
       # Fill these in the dashboard after the service is created.

@@ -51,6 +51,12 @@ for (const file of files) {
   if (failed) {
     const tail = `${result.stdout || ""}\n${result.stderr || ""}`.trim().split("\n").slice(-12).join("\n");
     console.log(tail.replace(/^/gm, "    "));
+    // Also as an annotation: a report-only job's log is one click away, its
+    // annotation is on the run page — and it is the only part a script can read.
+    if (process.env.GITHUB_ACTIONS === "true") {
+      const escape = (text) => text.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+      console.log(`::error title=Suite failed::${escape(`${file} exited with ${result.status ?? result.signal}\n${summary}\n${tail}`)}`);
+    }
   }
   if (failed && !keepGoing) break;
 }

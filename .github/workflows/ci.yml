@@ -114,6 +114,17 @@ jobs:
         working-directory: backend
     env:
       SUITES_TITLE: "Database suites — report only"
+      # A developer machine has a backend/.env; a runner does not, and the
+      # server refuses to boot without a JWT_SECRET. These are the values the
+      # suites that do not set their own would otherwise die for.
+      NODE_ENV: test
+      JWT_SECRET: ci-test-jwt-secret-placeholder
+      FRONTEND_URL: http://localhost:3100
+      GOOGLE_CLIENT_ID: ci-test-client-id
+      GOOGLE_CLIENT_SECRET: ci-test-client-secret-placeholder
+      GOOGLE_CALLBACK_URL: http://localhost:5000/api/auth/google/callback
+      REDIS_ENABLED: "false"
+      DISABLE_REMINDER_SCHEDULER: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

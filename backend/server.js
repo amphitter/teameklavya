@@ -231,6 +231,7 @@ app.use('/api/organization-registration-requests', require('./routes/organizatio
 app.use('/api/communities', require('./routes/community.routes'));
 app.use('/api/users', require('./routes/user.routes'));
 app.use('/api/blocks', require('./routes/block.routes'));
+app.use('/api/admin/observability', require('./routes/observability.routes'));
 app.use('/api/admin', require('./routes/admin.routes'));
 app.use('/api/moderation', require('./routes/moderation.routes'));
 app.use('/api/onboarding', require('./routes/onboarding.routes'));
@@ -245,15 +246,29 @@ app.get('/', (req, res) => {
   res.send('🚀 EventHub API is running!');
 });
 
+// Liveness: is the process able to serve? Deliberately touches no dependency —
+// a platform restarts a container whose LIVENESS check fails, and a database
+// blip must not cause a restart loop. (The legacy `status: 'OK'` and `db`
+// fields are kept so an existing monitor keeps working.)
 app.get('/api/health', (req, res) => {
   const mongoose = require('mongoose');
+  const live = health.liveness();
+  res.set('Cache-Control', 'no-store');
   res.json({
+    ...live,
     status: 'OK',
-    service: 'eventhub-api',
-    timestamp: new Date().toISOString(),
-    uptimeSec: Math.round(process.uptime()),
     db: mongoose.connection.readyState === 1 ? 'connected' : 'degraded',
   });
+});
+
+// Readiness: should traffic be routed here right now? A required dependency
+// that is down answers 503, so the load balancer stops sending requests while
+// the process recovers — without killing it. An optional one (Redis) can only
+// degrade the answer, never fail it: every caller falls back from it.
+app.get('/api/health/ready', async (req, res) => {
+  const ready = await health.readiness();
+  res.set('Cache-Control', 'no-store');
+  res.status(health.httpStatus(ready.status)).json(ready);
 });
 
 // ────────────────────────────────────────────────────────────
@@ -261,10 +276,20 @@ app.get('/api/health', (req, res) => {
 // CORS headers are already set because CORS middleware runs before rate limiters
 // ────────────────────────────────────────────────────────────
 const { errorResponse } = require('./utils/app-error');
+const health = require('./services/health.service');
+const errorMonitor = require('./services/error-monitor.service');
 app.use((error, req, res, next) => {
   const normalized = errorResponse(error);
   if (normalized.status >= 500) {
-    console.error(`[error] ${req.id || '-'} ${req.method} ${req.path}:`, error?.message || error);
+    // Captured, not just printed: the admin page lists it, and a configured
+    // monitor receives it. Context is ids and status only — never the body,
+    // the headers or the query string (§56).
+    errorMonitor.capture(error, {
+      requestId: req.id,
+      op: `${req.method} ${req.path}`,
+      status: normalized.status,
+      ...(req.user?.id ? { userId: String(req.user.id) } : {}),
+    });
   }
   if (normalized.retryAfterMs) {
     res.set('Retry-After', Math.ceil(normalized.retryAfterMs / 1000));

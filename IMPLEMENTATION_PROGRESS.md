@@ -75,9 +75,13 @@ backend test files, 8 frontend test files, 0 CI workflows; `npm audit` backend
 
 ## Stage F — Performance and reliability
 
-| ID | Task | Status |
-| --- | --- | --- |
-| F1–F5 | Indexes, job queue, Redis adapter, observability, caching | NOT STARTED |
+| ID | Task | Status | Notes |
+| --- | --- | --- | --- |
+| F1 | Indexes, N+1 sweep, connection pool | NOT STARTED | |
+| F2 | Durable job queue | NOT STARTED | The external cron endpoints are the interim; `/admin/observability/jobs` says so |
+| F3 | Socket.IO Redis adapter | NOT STARTED | |
+| F4 | Observability | DONE | Structured logger, error monitor, liveness + readiness, admin reads. 96 checks, no database needed |
+| F5 | Caching review | NOT STARTED | |
 
 ## Stage G — Testing
 
@@ -412,7 +416,42 @@ bar, the dashboard, the offline banner and the phone layout, plus the axe
 sweeps above — `frontend/tests/browser/stage-c.js` and `axe-sweep.js`. The
 API is mocked in both, so they check the interface, not the server.
 
+### F4 — observability
+
+- **Structured logs.** `utils/logger.js`: one JSON line per event on stdout or
+  stderr by level, `LOG_LEVEL`, request-scoped children, and redaction that
+  does not depend on the caller — secret-named keys are replaced, e-mail
+  addresses and token-shaped strings are masked inside free text, values are
+  capped in length, depth and count, and circular references are marked. The
+  access log (`middleware/request-context.js`) now goes through it. A 24-digit
+  Mongo id is deliberately *not* masked: it identifies a record.
+- **Error monitoring.** `services/error-monitor.service.js` captures every
+  5xx and unhandled rejection with request id, operation, user id and status —
+  and nothing else. It keeps the last 200 in a ring buffer, fingerprints them
+  so a loop is one row rather than five hundred, and forwards to
+  `ERROR_MONITOR_WEBHOOK_URL` when set, behind a timeout and a circuit breaker
+  so a failing monitor cannot slow a request down or receive a retry storm.
+  There is no vendor SDK; the webhook is the transport.
+- **Liveness and readiness.** `/api/health` answers "is the process able to
+  serve" and touches no dependency (a database blip must not cause a restart
+  loop). `/api/health/ready` checks the dependencies and answers 503 only when
+  a *required* one is down; Redis is optional by design and can only degrade
+  the answer. Neither is cached, and neither leaks a connection string.
+- **Admin reads** at `/api/admin/observability` — `overview`, `errors`,
+  `audit` (ownership and moderation trails, filterable and paged, with a
+  merged view), `jobs` — behind the same guard as the rest of `/api/admin`
+  (auth + role + MFA). Read-only.
+- `tests/observability.selftest.js`: 96 checks. Backend gates green: parse
+  315 files, secret scan clean, `test:ci` exit 0, `test:legacy` exit 0
+  (phase5 70/0, phase12 231/0).
+
+Also fixed: the report-only database job had failed on one stale assertion in
+`part7-scale.selftest.js`, which looked for the shared rate-limit backend in
+`config/rate-limits.js` when it has lived in `providers/redis/sliding-window.store.js`
+(`RATE_LIMIT_PROVIDER=upstash`) since Part 6. The check now reads both files.
+
 ## Next step
 
-**E4** (certificates) and **F4** (observability) — the two prerequisites for
-C5 (organizer studio) and C6 (admin). D2–D4 do not depend on them.
+**C6** (admin: alerts, audit log viewer, job status, system health) — its only
+prerequisite, F4, is done. Then **E4** (certificates), which unblocks C5
+(organizer studio). D2–D4 depend on neither.

@@ -1,0 +1,96 @@
+# EventHub — Implementation Progress
+
+Working log for the upgrade programme defined in `IMPLEMENTATION_ROADMAP.md`.
+Update after every stage: what changed, what was verified, what is next.
+Status vocabulary: `DONE`, `IN PROGRESS`, `BLOCKED`, `NOT STARTED`.
+
+## Environment constraints (read before resuming)
+
+- Sandbox: Node 22, no MongoDB binary (`mongodb-memory-server` cannot download
+  one), no browser, no Redis, no third-party credentials.
+- Therefore: database-backed suites (`*.e2e.js`, most `*.selftest.js`) and
+  browser checks **cannot run here**. New logic is written as pure modules with
+  a no-database selftest so it can be verified; integration coverage is added
+  for CI.
+- Branch: `arena/089ae831-teameklavya` (from `main` `8792ef0`). Commit and push
+  only to this branch.
+
+## Stage A — Discovery and audit
+
+| ID | Task | Status | Notes |
+| --- | --- | --- | --- |
+| A1 | Audit documents | DONE | `PROJECT_AUDIT.md`, `ARCHITECTURE.md`, `FEATURE_STATUS.md`, `SECURITY_AUDIT.md`, `DEPLOYMENT_READINESS.md` |
+| A2 | Roadmap and progress log | DONE | `IMPLEMENTATION_ROADMAP.md`, this file |
+
+Verified during the audit: 305 endpoints, 68 pages, 47 models, 38 services, 56
+backend test files, 8 frontend test files, 0 CI workflows; `npm audit` backend
+21 (3 critical) / frontend 14 (2 critical).
+
+## Stage B — Critical security
+
+| ID | Task | Status | Notes |
+| --- | --- | --- | --- |
+| B1 | Dependency advisories | NOT STARTED | |
+| B2 | Argon2id | NOT STARTED | |
+| B3 | Sessions, refresh rotation, cookies, CSRF | NOT STARTED | |
+| B4 | OTP / reset / verification hardening | NOT STARTED | |
+| B5 | MFA | NOT STARTED | |
+| B6 | Account throttling, sign-in alerts | NOT STARTED | |
+| B7 | Headers, OAuth state, rate-limit switch, EXIF, IPv6 key | NOT STARTED | |
+| B8 | CI pipeline | NOT STARTED | |
+| B9 | Authorization regression tests | NOT STARTED | |
+
+## Stage C — UI/UX
+
+| ID | Task | Status |
+| --- | --- | --- |
+| C1–C6 | Design system, states, command bar, home, studio, admin | NOT STARTED |
+
+## Stage D — Existing feature quality
+
+| ID | Task | Status |
+| --- | --- | --- |
+| D1–D4 | Failing selftests, SEO, search, PWA | NOT STARTED |
+
+## Stage E — New product features
+
+| ID | Task | Status |
+| --- | --- | --- |
+| E1–E9 | Registration, lifecycle, tickets, certificates, templates, social, live, AI, payments | NOT STARTED |
+
+## Stage F — Performance and reliability
+
+| ID | Task | Status |
+| --- | --- | --- |
+| F1–F5 | Indexes, job queue, Redis adapter, observability, caching | NOT STARTED |
+
+## Stage G — Testing
+
+| ID | Task | Status |
+| --- | --- | --- |
+| G1–G5 | Backend, frontend, end-to-end, load, accessibility | NOT STARTED |
+
+## Stage H — Deployment
+
+| ID | Task | Status |
+| --- | --- | --- |
+| H1–H5 | Staging, production config, migrations, backups, release | NOT STARTED |
+
+## Stage I — Final verification
+
+| ID | Task | Status |
+| --- | --- | --- |
+| I1–I2 | Documentation set, readiness report | NOT STARTED |
+
+## Decisions taken
+
+- Keep MongoDB, Next.js + Tailwind + Radix, and the current hosting. The
+  brief's PostgreSQL references do not apply to this codebase.
+- New domain logic goes into pure modules with no-database selftests, so it can
+  be verified in this environment.
+- Cookie-based sessions are viable because the frontend and API share the
+  registrable domain `aynam.in` (same-site), and on localhost in development.
+
+## Next step
+
+Start **B1** (dependency advisories), then B2 → B3 → B4 → B5 → B6 → B7 → B8 → B9.

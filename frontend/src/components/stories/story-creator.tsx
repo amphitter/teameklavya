@@ -21,7 +21,7 @@ import {
   Type,
   X,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { api } from "@/utils/api";
 import { SITE_URL } from "@/config/urls";
 import { compressFor } from "@/utils/compress-image";

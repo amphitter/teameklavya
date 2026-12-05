@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle2, Eye, EyeOff, Loader2, MailCheck, ShieldCheck } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { api } from "@/utils/api";
 import { AuthCard } from "@/components/auth/auth-card";
 import { Button } from "@/components/ui/button";

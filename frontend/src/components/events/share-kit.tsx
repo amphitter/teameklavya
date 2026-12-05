@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link as LinkIcon, QrCode, Download, Share2, Copy, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { API_ORIGIN } from "@/utils/api";
 import { SITE_URL } from "@/config/urls";
 

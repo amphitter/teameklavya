@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { CalendarDays, ChevronDown, Globe, ImagePlus, Loader2, MapPin, MoreHorizontal, Plus, Send, Tag, Users, Video, Vote, X } from "lucide-react";
 import { api } from "@/utils/api";
 import { compressFor } from "@/utils/compress-image";
@@ -257,7 +257,7 @@ export function CreatePost({
               type="button"
               onClick={() => toggleTag(p)}
               aria-label={`Remove tag for ${p.username || p.firstName}`}
-              className="flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary shrink-0"
+              className="flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-[#1D4ED8] dark:text-primary shrink-0"
             >
               @{p.username || p.firstName}
               <X className="h-3 w-3" />

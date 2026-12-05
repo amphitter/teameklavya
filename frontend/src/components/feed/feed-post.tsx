@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { motion } from "framer-motion";
 import {
   Archive,
@@ -504,7 +504,7 @@ export function FeedPost({
               .join(" · ")}
           </span>
           {(memory?.achievements || []).slice(0, 3).map((c) => (
-            <span key={c} className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">
+            <span key={c} className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-[#1D4ED8] dark:text-primary">
               {c.replace(/_/g, " ")}
             </span>
           ))}

@@ -8,7 +8,7 @@
  * renders EXACTLY what participants will see (no answer key shown).
  */
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Check, ImagePlus, Loader2, Monitor, Plus, Smartphone, Trash2, X } from "lucide-react";
 import { api } from "@/utils/api";
 import { Button } from "@/components/ui/button";

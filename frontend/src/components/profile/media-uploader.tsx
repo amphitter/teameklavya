@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Camera, Crop, ImagePlus, Loader2, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { Icon } from "@/components/ui/icon";
 import { api } from "@/utils/api";

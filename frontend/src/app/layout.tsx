@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import { ThemeProvider } from "@/context/ThemeContext";
-import { Toaster } from "sonner";
+import { Toaster } from "@/lib/toast";
 import { headers } from "next/headers";
 import ServiceWorkerRegistrar from "@/components/pwa/service-worker-registrar";
 import { SITE_URL } from "@/config/urls";

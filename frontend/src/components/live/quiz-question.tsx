@@ -215,7 +215,7 @@ export function QuizQuestionView({
                       isCorrectReveal
                         ? "border-[#006C4C] bg-[#006C4C] text-white"
                         : picked
-                          ? "border-primary bg-primary text-white"
+                          ? "border-primary bg-primary-solid text-white"
                           : "border-border bg-muted text-muted-foreground"
                     )}
                     aria-hidden="true"

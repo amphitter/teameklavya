@@ -220,7 +220,7 @@ export function StoryAvatar({ name, src, verified, unseen, isMe, count, onClick,
           />
         ) : null}
         {count && count > 1 ? (
-          <span className="absolute -top-0.5 -left-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-bold text-white">
+          <span className="absolute -top-0.5 -left-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary-solid px-1 text-[9px] font-bold text-white">
             {count}
           </span>
         ) : null}

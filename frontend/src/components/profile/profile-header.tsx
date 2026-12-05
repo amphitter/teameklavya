@@ -207,13 +207,16 @@ export function ProfileHeader({
             <button
               type="button"
               onClick={() => setAvatarOpen(true)}
-              /* The label says what is actually there: with no photo the preview
-                 shows the initials fallback (and, on your own profile, the way
-                 to add one), so announcing "View profile photo" would be a lie. */
-              aria-label={avatarUrlOf(user) ? "View profile photo" : "Profile photo, not added yet"}
               className="block rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-2"
             >
               <UserAvatar user={user} size={96} className="!h-20 !w-20 sm:!h-24 sm:!w-24" />
+              {/* The label says what is actually there: with no photo the
+                  preview shows the initials fallback (and, on your own profile,
+                  the way to add one), so announcing "View profile photo" would
+                  be a lie. It is real text rather than an aria-label so the
+                  name also contains the initials the button visibly shows
+                  (WCAG 2.5.3). */}
+              <span className="sr-only">{avatarUrlOf(user) ? "View profile photo" : "Profile photo, not added yet"}</span>
             </button>
 
             {/* Owner shortcut, mirroring the reference's camera chip. A
@@ -225,7 +228,7 @@ export function ProfileHeader({
                 type="button"
                 onClick={onEditProfile}
                 aria-label="Change profile photo"
-                className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border-2 border-card bg-primary text-white transition-transform active:scale-95"
+                className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border-2 border-card bg-primary-solid text-white transition-transform active:scale-95"
               >
                 <Camera className="h-3.5 w-3.5" aria-hidden />
               </button>
@@ -346,7 +349,7 @@ export function ProfileHeader({
               <Link
                 key={t}
                 href={`/explore?q=${encodeURIComponent(t)}`}
-                className="rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/15"
+                className="rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-[#1D4ED8] dark:text-primary transition-colors hover:bg-primary/15"
               >
                 {t}
               </Link>

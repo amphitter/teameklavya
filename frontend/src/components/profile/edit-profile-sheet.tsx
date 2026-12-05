@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Loader2, X } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { Icon } from "@/components/ui/icon";
 import { AvatarUploader, CoverUploader, type UploadMeta } from "@/components/profile/media-uploader";

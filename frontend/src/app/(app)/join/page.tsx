@@ -8,7 +8,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { ArrowRight, Loader2, Radio } from "lucide-react";
 import { api } from "@/utils/api";
 import { Button } from "@/components/ui/button";

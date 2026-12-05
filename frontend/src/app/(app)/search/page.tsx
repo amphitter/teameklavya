@@ -305,7 +305,7 @@ function SearchView() {
             onClick={() => selectTab(t.id)}
             className={cn(
               "flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[12px] font-medium transition-colors",
-              tab === t.id ? "border-[#3b82f6] bg-[#3b82f6] text-white shadow-sm" : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground hover:border-border"
+              tab === t.id ? "border-[#2563EB] bg-[#2563EB] text-white shadow-sm" : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground hover:border-border"
             )}
           >
             <t.icon className="h-3.5 w-3.5" /> {t.label}

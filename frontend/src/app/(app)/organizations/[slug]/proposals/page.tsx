@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { api } from "@/utils/api";
 import { Button } from "@/components/ui/button";
 import { PageLoader, EmptyState } from "@/components/states";

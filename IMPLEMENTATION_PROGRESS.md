@@ -7,12 +7,21 @@ Status vocabulary: `DONE`, `IN PROGRESS`, `BLOCKED`, `NOT STARTED`.
 ## Environment constraints (read before resuming)
 
 - Sandbox: Node 22, no MongoDB binary (`mongodb-memory-server` cannot download
-  one), no browser, no Redis, no third-party credentials.
-- Therefore: database-backed suites (`*.e2e.js`, most `*.selftest.js`) and
-  browser checks **cannot run here**. New logic is written as pure modules with
-  a no-database selftest so it can be verified; integration coverage is added
-  for CI.
-- Branch: `arena/089ae831-teameklavya` (from `main` `8792ef0`). Commit and push
+  one), no Redis, no third-party credentials.
+- Therefore: database-backed suites (`*.e2e.js`, most `*.selftest.js`)
+  **cannot run here**. New logic is written as pure modules with a no-database
+  selftest so it can be verified; integration coverage is added for CI.
+- A browser **can** run here: `playwright-core` plus `@sparticuz/chromium`
+  give a headless Chromium with no download. Inflate `bin/al2023.tar.br` from
+  the package and put its `lib` on `LD_LIBRARY_PATH` (the package only does
+  that itself on Amazon Linux), use `.default` on the import, pass only
+  `["--no-sandbox", "--disable-dev-shm-usage"]` and never the package's own
+  `args` (they disable the web security the checks are about). The scripts are
+  in `frontend/tests/browser/`; see the README there.
+- A production build needs `NEXT_FONT_GOOGLE_MOCKED_RESPONSES` pointing at a
+  file with at least one real `@font-face` rule, or next/font tries to download
+  Inter and the build fails offline.
+- Branch: `arena/a0710278-teameklavya` (from `main` `4eab3e6`). Commit and push
   only to this branch.
 
 ## Stage A — Discovery and audit
@@ -42,9 +51,14 @@ backend test files, 8 frontend test files, 0 CI workflows; `npm audit` backend
 
 ## Stage C — UI/UX
 
-| ID | Task | Status |
-| --- | --- | --- |
-| C1–C6 | Design system, states, command bar, home, studio, admin | NOT STARTED |
+| ID | Task | Status | Notes |
+| --- | --- | --- | --- |
+| C1 | Design system pass | DONE | One toast entry point (71 files), one Skeleton, one focus ring, select/textarea/table/tooltip primitives, AA contrast fixed on 18 routes in both themes. The 39 hand-rolled native `<select>`/`<textarea>` call sites were **not** rewritten one by one — see below. |
+| C2 | Shared states | DONE | `global-error.tsx`, `(app)/error.tsx`, `(app)/loading.tsx`, offline banner, `toast.run` + `errorMessage` (44 checks) |
+| C3 | Command bar (⌘K) | DONE | `shell/command-bar.tsx`: keyboard navigation, grouped results, recents; a floating button on phones, where there is no ⌘K |
+| C4 | Participant home | DONE | `/dashboard`: next ticket, stats, onboarding checklist, profile completion, For you, trending, recently viewed. "Saved events" is **not** there: the product has saved *posts*, not saved events. |
+| C5 | Organizer studio | NOT STARTED | Needs E4 (certificates) |
+| C6 | Admin | NOT STARTED | Needs F4 (observability) |
 
 ## Stage D — Existing feature quality
 
@@ -337,6 +351,68 @@ The two suites that need a database and had never run in CI — `part7-scale`
 (two real server processes against one Mongo) and `part7-recovery` (restore a
 backup and prove it) — now run in the database job, report-only.
 
+### Stage C — what changed and how it was checked
+
+**C1 — design system.**
+
+- `src/lib/toast.ts` is now the only module that imports sonner. 71 files
+  import `toast` from it. It adds `toast.run(promise, …)` (loading → success
+  or error, and it always re-throws) and `errorMessage(error, fallback)`,
+  which prefers the server's sentence and otherwise turns the status into one a
+  person can act on — never "Request failed with status code 500".
+- One Skeleton. `components/states.tsx` re-exports `components/ui/skeleton`
+  instead of defining its own, so the message list and the story rail shimmer
+  like everything else.
+- One focus ring: a `:where(…)` rule in `@layer base`, so it loses to any
+  component that defines its own.
+- New primitives: `ui/select`, `ui/textarea`, `ui/table`, `ui/tooltip`. The
+  fifteen hand-rolled `<select>`s and twenty-four `<textarea>`s still carry
+  their own classes and were not migrated one at a time — a blind rewrite
+  changes layout in ways a build cannot catch. What they get instead is the
+  base-layer default (16px, so iOS does not zoom on focus) and the shared
+  focus ring. Migrating them is cosmetic work that can be done screen by
+  screen.
+- Contrast. An axe-core sweep of 18 routes found 28 serious or critical
+  violations in light mode and 5 in dark; all are fixed and both sweeps are
+  clean. The substantive ones: secondary text was 4.16–4.39:1 on every tinted
+  surface it sits on (`--color-on-surface-variant` #64709a → #5c6891); brand
+  blue on a 10% brand tint was 4.24:1 (13 chips → #1D4ED8 in light mode);
+  white on #3b82f6 was 3.67:1 (a new `--color-primary-solid` token, which
+  deepens to #2563EB in dark mode where primary itself brightens); and several
+  controls announced a name that did not contain their visible text or had no
+  name at all (the account and profile buttons, the avatar button, three
+  password toggles, an unlabelled select).
+
+**C2 — shared states.** Route-level `error.tsx` for the shell and
+`global-error.tsx` for the root; `loading.tsx` for the `(app)` group; an
+offline banner that appears and clears with the connection. `SignInRequired`,
+`EmptyState`, `ErrorState` and `EventCardSkeleton` were already in
+`components/states.tsx` and are now used by the dashboard.
+
+**C3 — command bar.** ⌘K / Ctrl+K from any route, or the "Jump to…" trigger in
+the desktop header. A combobox with `aria-activedescendant`, arrow/Home/End
+navigation, groups (actions, destinations, recents, events, people,
+organizations, communities, search), 250 ms debounce, results from
+`GET /search`. On a phone there is no ⌘K, so a 44×44 floating button opens the
+same bar, hidden inside an open conversation where the composer owns the
+bottom edge.
+
+**C4 — participant home.** `/dashboard` reads tickets, registrations and
+upcoming events in parallel and degrades one section at a time. "For you" is a
+filter over the same request — events in a category the person picked, not
+already listed, not already ticketed — so it needs no second round trip and no
+ranking model. "Recently viewed" is device-local
+(`src/lib/recently-viewed.ts`, eight entries, only the fields a card draws),
+recorded by the event page.
+
+**Verification.** `tsc --noEmit`, `test:ci` (now 26 / 15 / 38 / 34 / 44 / 27 /
+16), `next build`, `verify:csp` (71 routes, 69 pages) all exit 0. In a real
+headless Chromium against the production build: 33 checks over the command
+bar, the dashboard, the offline banner and the phone layout, plus the axe
+sweeps above — `frontend/tests/browser/stage-c.js` and `axe-sweep.js`. The
+API is mocked in both, so they check the interface, not the server.
+
 ## Next step
 
-Start **Stage C** (UI/UX).
+**E4** (certificates) and **F4** (observability) — the two prerequisites for
+C5 (organizer studio) and C6 (admin). D2–D4 do not depend on them.

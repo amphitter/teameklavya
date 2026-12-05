@@ -143,7 +143,7 @@ export const MessageBubble = memo(function MessageBubble({
               className={cn(
                 "relative overflow-hidden rounded-2xl px-3 py-2 text-[15px] leading-snug border",
                 mine
-                  ? "bg-primary text-white border-primary/20"
+                  ? "bg-primary-solid text-white border-primary/20"
                   : "bg-surface-container-lowest text-on-surface border-outline-variant",
                 mine ? "rounded-br-md" : "rounded-bl-md",
                 deleted && "italic opacity-70",

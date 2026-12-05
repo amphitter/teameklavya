@@ -251,7 +251,7 @@ export function ThreadView({
           <button
             type="button"
             onClick={onRetryLoad}
-            className="mt-1 min-h-11 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-white"
+            className="mt-1 min-h-11 rounded-full bg-primary-solid px-4 py-2 text-xs font-semibold text-white"
           >
             Try again
           </button>

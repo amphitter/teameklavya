@@ -28,7 +28,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import Link from "next/link";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { api } from "@/utils/api";
 import { UserAvatar } from "@/components/user-avatar";
 import { MessageComposer } from "@/components/messages/message-composer";

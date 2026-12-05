@@ -11,7 +11,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { AnimatePresence, motion } from "framer-motion";
 import { Award, BarChart3, CheckCircle2, Loader2, Megaphone, Pause, Radio, RefreshCw, Wifi, WifiOff } from "lucide-react";
 import { api } from "@/utils/api";

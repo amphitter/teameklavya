@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { jwtDecode } from "jwt-decode";
 import { Eye, EyeOff, Loader2, Lock, Mail, MailCheck, ShieldCheck } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { api, API_ORIGIN } from "@/utils/api";
 import { isSignedIn, setSession } from "@/utils/session";
 import { AuthSplit, GRADIENT_BTN, FIELD_CLS } from "@/components/auth/auth-split";
@@ -198,7 +198,7 @@ function LoginForm() {
         <h1 className="text-[20px] font-semibold tracking-tight text-white">
           {step === "code" ? "Confirm it’s you" : "Welcome back"}
         </h1>
-        <p className="mt-1 text-[13px] text-[#71717a]">
+        <p className="mt-1 text-[13px] text-[#a1a1aa]">
           {step === "code" ? "Your password was accepted. One more step." : "Sign in to continue your journey."}
         </p>
       </div>
@@ -222,7 +222,7 @@ function LoginForm() {
           <div>
             <label htmlFor="mfa-code" className="mb-1.5 block text-[12px] font-medium text-[#a1a1aa]">Authentication code</label>
             <div className="relative">
-              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#71717a]">
+              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#a1a1aa]">
                 <ShieldCheck className="h-4 w-4" />
               </div>
               <input
@@ -238,7 +238,7 @@ function LoginForm() {
                 className={FIELD_CLS}
               />
             </div>
-            <p className="mt-1.5 text-[12px] text-[#71717a]">
+            <p className="mt-1.5 text-[12px] text-[#a1a1aa]">
               From your authenticator app — or a recovery code if you lost it.
               {attemptsLeft !== null ? ` ${attemptsLeft} attempt${attemptsLeft === 1 ? "" : "s"} left.` : ""}
             </p>
@@ -253,7 +253,7 @@ function LoginForm() {
           <button
             type="button"
             onClick={() => { setStep("password"); setChallenge(null); setCode(""); setAttemptsLeft(null); setError(null); }}
-            className="w-full text-center text-[12px] font-medium text-[#71717a] hover:text-white"
+            className="w-full text-center text-[12px] font-medium text-[#a1a1aa] hover:text-white"
           >
             ← Use a different account
           </button>
@@ -263,7 +263,7 @@ function LoginForm() {
         <div>
           <label htmlFor="email" className="mb-1.5 block text-[12px] font-medium text-[#a1a1aa]">Email address</label>
           <div className="relative">
-            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#71717a]">
+            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#a1a1aa]">
               <Mail className="h-4 w-4" />
             </div>
             <input id="email" type="email" autoComplete="email" placeholder="name@example.com" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required className={FIELD_CLS} />
@@ -276,11 +276,11 @@ function LoginForm() {
             <Link href="/auth/forgot-password" className="text-[12px] font-medium text-[#3b82f6] hover:text-[#60a5fa]">Forgot password?</Link>
           </div>
           <div className="relative">
-            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#71717a]">
+            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#a1a1aa]">
               <Lock className="h-4 w-4" />
             </div>
             <input id="password" type={showPassword ? "text" : "password"} autoComplete="current-password" placeholder="••••••••" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required className={FIELD_CLS + " pr-11"} />
-            <button type="button" onClick={() => setShowPassword((s) => !s)} className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-[#71717a] hover:text-white">
+            <button type="button" onClick={() => setShowPassword((s) => !s)} aria-label={showPassword ? "Hide password" : "Show password"} className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-[#a1a1aa] hover:text-white">
               {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
           </div>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Building2, ImagePlus, Loader2, Plus, Users } from "lucide-react";
 import { api } from "@/utils/api";
 import { Button } from "@/components/ui/button";

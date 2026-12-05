@@ -1,6 +1,7 @@
 "use client";
 
 import { safeExternalUrl, safeMapEmbedUrl } from "@/utils/safe-url";
+import { rememberRecentlyViewed } from "@/lib/recently-viewed";
 import { useEffect, useMemo, useState, useCallback } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -30,7 +31,7 @@ import {
   Target,
   Loader2,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { api } from "@/utils/api";
 import { SESSION_EVENT, ensureToken, isSignedIn } from "@/utils/session";
 import { trackFunnel } from "@/lib/funnel";
@@ -221,6 +222,22 @@ export default function EventDetailPage() {
     slug ? `/events/slug/${slug}` : null,
     { staleTime: 60_000 }
   );
+
+  /* The dashboard's "Recently viewed" is built from this: this device only,
+     and only the fields a card needs. */
+  useEffect(() => {
+    if (!event?._id) return;
+    rememberRecentlyViewed({
+      _id: event._id,
+      slug: event.slug || slug,
+      title: event.title,
+      bannerUrl: event.bannerUrl,
+      startDate: event.startDate,
+      venue: event.venue,
+    });
+    // Keyed on the event id: re-renders of the same event must not reorder it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [event?._id]);
 
   useEffect(() => {
     if (eventRes) {
@@ -833,7 +850,7 @@ export default function EventDetailPage() {
                 <div className="space-y-4">
                   <div className="flex items-center justify-between text-[14px]">
                     <span className="font-medium text-[#0B1235] dark:text-[#ededed]">Price</span>
-                    <span className={cn("rounded-full px-3 py-1 text-[12px] font-semibold", isFree ? "bg-[#E8F9EE] text-[#16a34a] dark:bg-[#052e16] dark:text-[#22c55e]" : "bg-[#EFF6FF] text-[#2563FF] dark:bg-[#0f172a] dark:text-[#3b82f6]")}>{isFree ? "Free" : `₹${event.price}`}</span>
+                    <span className={cn("rounded-full px-3 py-1 text-[12px] font-semibold", isFree ? "bg-[#E8F9EE] text-[#166534] dark:bg-[#052e16] dark:text-[#22c55e]" : "bg-[#EFF6FF] text-[#2563FF] dark:bg-[#0f172a] dark:text-[#3b82f6]")}>{isFree ? "Free" : `₹${event.price}`}</span>
                   </div>
                   {capacity.max !== null && (
                     <div className="flex items-center justify-between text-[14px]">
@@ -960,7 +977,7 @@ export default function EventDetailPage() {
               </div>
               <p className="mt-3 break-all text-[12px] text-[#64709A] dark:text-[#a1a1aa]">Ticket ID: <span className="font-mono font-semibold text-[#0B1235] dark:text-[#ededed]">{userTicket.token.slice(0, 12).toUpperCase()}</span></p>
               {userTicket.checkedIn ? (
-                <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#E8F9EE] border border-[#86EFAC]/50 px-3 py-1 text-[12px] font-semibold text-[#16a34a]"><CheckCircle2 className="h-3.5 w-3.5" /> Checked in</span>
+                <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#E8F9EE] border border-[#86EFAC]/50 px-3 py-1 text-[12px] font-semibold text-[#166534] dark:text-[#22c55e]"><CheckCircle2 className="h-3.5 w-3.5" /> Checked in</span>
               ) : (
                 <span className="mt-3 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] px-3 py-1 text-[12px] font-semibold text-[#2563FF]">Active — show at entry</span>
               )}

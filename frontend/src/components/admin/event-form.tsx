@@ -13,7 +13,7 @@ const Cropper = dynamic(() => import("react-easy-crop"), {
   loading: () => <div className="h-full w-full animate-pulse bg-muted" />,
 }) as React.ComponentType<any>; // react-easy-crop's own props are all required in its .d.ts, though the
                                 // component defaults them at runtime; dynamic() cannot infer that.
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { api } from "@/utils/api";
 import { compressFor } from "@/utils/compress-image";
 import { getImageUrl } from "@/utils/image";
@@ -746,7 +746,7 @@ export default function EventForm({ mode, eventId, ownerOrganization, returnTo, 
             </label>
             {posterFile && <span className="text-xs font-medium text-success">New 16:4 poster — uploads on save, will fill banner edge-to-edge</span>}
             <p className="text-[11px] text-muted-foreground">Required 16:4 (4:1) — Standard 1600×400, Hi-res 2400×600. JPEG/PNG/WebP · max 5 MB · Crops to 16:4 automatically.</p>
-            <p className="text-[11px] font-medium text-amber-600 dark:text-amber-400">This ensures no black bars — poster fills the full banner width.</p>
+            <p className="text-[11px] font-medium text-amber-700 dark:text-amber-400">This ensures no black bars — poster fills the full banner width.</p>
           </div>
         </div>
       </div>

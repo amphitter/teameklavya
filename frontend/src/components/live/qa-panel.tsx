@@ -128,7 +128,7 @@ export function QAPanel({
                     aria-label={q.voted ? `Remove upvote (currently ${q.votes})` : `Upvote (currently ${q.votes})`}
                     className={cn(
                       "flex w-10 shrink-0 flex-col items-center rounded-lg border py-1 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
-                      q.voted ? "border-primary bg-primary/10 text-primary" : "border-border bg-muted/50 text-muted-foreground hover:border-primary/40"
+                      q.voted ? "border-primary bg-primary/10 text-[#1D4ED8] dark:text-primary" : "border-border bg-muted/50 text-muted-foreground hover:border-primary/40"
                     )}
                   >
                     <ChevronUp className="h-4 w-4" aria-hidden="true" />
@@ -146,7 +146,7 @@ export function QAPanel({
                   <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
                     <span className="truncate">by {q.author.displayName}</span>
                     {q.status === "featured" ? (
-                      <span className="inline-flex items-center gap-0.5 rounded-full bg-primary/10 px-1.5 py-0.5 font-extrabold uppercase text-primary">
+                      <span className="inline-flex items-center gap-0.5 rounded-full bg-primary/10 px-1.5 py-0.5 font-extrabold uppercase text-[#1D4ED8] dark:text-primary">
                         <Pin className="h-2.5 w-2.5" /> Featured
                       </span>
                     ) : null}

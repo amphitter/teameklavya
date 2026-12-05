@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { ArrowRight, CalendarDays, MapPin, Users } from "lucide-react";
 import { api } from "@/utils/api";
 import { cn } from "@/lib/utils";

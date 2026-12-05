@@ -16,7 +16,7 @@ import {
   ShieldAlert,
   ServerCog,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Logo } from "@/components/logo";
 import { PageLoader } from "@/components/states";
 import { useSessionUser, updateSessionUser } from "@/components/shell/use-session-user";

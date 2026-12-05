@@ -73,7 +73,9 @@ export function MessagesNavLink() {
   return (
     <Link
       href="/messages"
-      aria-label={`Messages${unread ? ` (${unread} unread)` : ""}`}
+      /* "Messages 2 unread", not "Messages (2 unread)": the badge's number is
+         visible text and has to appear in the name as a whole (WCAG 2.5.3). */
+      aria-label={unread ? `Messages ${unread} unread` : "Messages"}
       /* P0 fix — this was `hidden ... sm:flex`, so the only way to reach
          Messages was gone on every phone. §32 asks for a top-right header
          entry on mobile while the bottom nav stays

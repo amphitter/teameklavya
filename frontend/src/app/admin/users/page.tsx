@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { api } from "@/utils/api";
 import { PageLoader, ErrorState, EmptyState } from "@/components/states";
 import { Button } from "@/components/ui/button";

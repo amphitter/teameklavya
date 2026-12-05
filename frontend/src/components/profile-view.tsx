@@ -18,7 +18,7 @@ import {
   UserRound,
   Video,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { api } from "@/utils/api";
 import { getImageUrl, cloudinaryUrl } from "@/utils/image";
 import { UserAvatar } from "@/components/user-avatar";

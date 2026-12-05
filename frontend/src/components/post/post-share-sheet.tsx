@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import {
   Check,
   Link2,
@@ -308,7 +308,7 @@ export function PostShareSheet({
                   type="button"
                   onClick={() => toggle(t)}
                   aria-label={`Remove ${t.label}`}
-                  className="flex max-w-[12rem] items-center gap-1.5 rounded-full bg-primary/10 py-1 pl-1 pr-2.5 text-xs font-semibold text-primary"
+                  className="flex max-w-[12rem] items-center gap-1.5 rounded-full bg-primary/10 py-1 pl-1 pr-2.5 text-xs font-semibold text-[#1D4ED8] dark:text-primary"
                 >
                   <UserAvatar user={t.user || {}} size={20} />
                   <span className="truncate">{t.label}</span>

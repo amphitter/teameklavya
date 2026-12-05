@@ -151,7 +151,7 @@ const ConversationItem = memo(function ConversationItem({ row, active, onOpen }:
               {rowPreview(row)}
             </span>
             {unread ? (
-              <span className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-bold text-white">
+              <span className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-primary-solid px-1.5 text-[10px] font-bold text-white">
                 {row.unreadCount > 9 ? "9+" : row.unreadCount}
               </span>
             ) : null}
@@ -327,7 +327,7 @@ export function ConversationList({
             <button
               type="button"
               onClick={onCreateTeam}
-              className="flex h-11 min-h-11 shrink-0 touch-manipulation items-center gap-1.5 rounded-full bg-primary px-3 text-[13px] font-semibold text-white active:opacity-90"
+              className="flex h-11 min-h-11 shrink-0 touch-manipulation items-center gap-1.5 rounded-full bg-primary-solid px-3 text-[13px] font-semibold text-white active:opacity-90"
             >
               <Plus className="h-4 w-4" aria-hidden />
               New team
@@ -387,7 +387,7 @@ export function ConversationList({
                      the 44px minimum. */
                   "min-h-[44px] py-2.5",
                   tab === t.id
-                    ? "bg-primary text-white"
+                    ? "bg-primary-solid text-white"
                     : "bg-surface-container text-on-surface-variant hover:text-on-surface"
                 )}
               >
@@ -478,7 +478,7 @@ export function ConversationList({
             <button
               type="button"
               onClick={onRetry}
-              className="mt-1 min-h-11 rounded-full bg-primary px-4 py-2 text-[12px] font-semibold text-white"
+              className="mt-1 min-h-11 rounded-full bg-primary-solid px-4 py-2 text-[12px] font-semibold text-white"
             >
               Try again
             </button>
@@ -554,7 +554,7 @@ const ConversationRowInner = memo(function ConversationRowInner({ row, active }:
             {rowPreview(row)}
           </span>
           {unread ? (
-            <span className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-bold text-white">
+            <span className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-primary-solid px-1.5 text-[10px] font-bold text-white">
               {row.unreadCount > 9 ? "9+" : row.unreadCount}
             </span>
           ) : null}

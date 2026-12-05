@@ -182,7 +182,7 @@ export function EventCard({ event, className }: { event: EventCardData; classNam
             )}
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
-            <span className={cn("rounded-full px-3 py-1 text-[11px] font-semibold tracking-[0.02em]", isFree ? "bg-[#E8F9EE] text-[#16a34a] border border-[#86EFAC]/30 dark:bg-[#052e16] dark:text-[#22c55e] dark:border-[#14532d]/50" : "bg-[#EFF6FF] text-[#2563FF] border border-[#BFDBFE] dark:bg-[#0f172a] dark:text-[#3b82f6] dark:border-[#1e3a5f]/50")}>
+            <span className={cn("rounded-full px-3 py-1 text-[11px] font-semibold tracking-[0.02em]", isFree ? "bg-[#E8F9EE] text-[#166534] border border-[#86EFAC]/30 dark:bg-[#052e16] dark:text-[#22c55e] dark:border-[#14532d]/50" : "bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE] dark:bg-[#0f172a] dark:text-[#3b82f6] dark:border-[#1e3a5f]/50")}>
               {isFree ? "Free" : `₹${event.price}`}
             </span>
             {spotsLeft !== null && spotsLeft <= 10 && spotsLeft > 0 && <span className="text-[10px] font-semibold text-[#D97706]">{spotsLeft} spots left</span>}

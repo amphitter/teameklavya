@@ -16,7 +16,7 @@
 
 import { useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { resetMessagesStore } from "@/lib/messages/store";
 import { clearMessagesCache } from "@/lib/messages/cache";
 import { resetSocket } from "@/lib/socket";

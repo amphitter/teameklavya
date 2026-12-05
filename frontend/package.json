@@ -9,7 +9,7 @@
     "build": "next build",
     "start": "next start",
     "test:session": "node tests/run-session-tests.js",
-    "test": "node tests/run-crop-tests.js && node tests/run-variant-tests.js && node tests/run-messages-store-tests.js && node tests/run-query-tests.js && node tests/run-session-tests.js && node tests/run-security-headers-tests.js",
+    "test": "node tests/run-crop-tests.js && node tests/run-variant-tests.js && node tests/run-messages-store-tests.js && node tests/run-query-tests.js && node tests/run-shared-states-tests.js && node tests/run-session-tests.js && node tests/run-security-headers-tests.js",
     "test:security-headers": "node tests/run-security-headers-tests.js",
     "test:ci": "npx tsc --noEmit && node scripts/parse-check.js && npm test",
     "verify:csp": "node scripts/verify-csp.js"

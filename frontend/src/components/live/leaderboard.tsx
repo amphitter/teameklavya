@@ -149,7 +149,7 @@ export function LiveLeaderboard({
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-bold text-foreground">
                     {isTeam ? e.team : e.displayName}
-                    {isMe ? <span className="ml-1.5 rounded-full bg-primary px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-white">You</span> : null}
+                    {isMe ? <span className="ml-1.5 rounded-full bg-primary-solid px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-white">You</span> : null}
                   </span>
                   <span className="block truncate text-[10px] text-muted-foreground">
                     {isTeam ? `${e.memberCount} members` : e.username ? `@${e.username}` : ""}

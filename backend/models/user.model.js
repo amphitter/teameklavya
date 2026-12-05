@@ -169,14 +169,25 @@ const userSchema = new mongoose.Schema({
   lastSeenAt: { type: Date, default: null },
 
   emailVerified: { type: Boolean, default: false },
+  // Holds a keyed DIGEST of the token in the verification link, never the token
+  // itself (utils/secret-hash.js). The field name is unchanged so no migration
+  // is needed; a value written in the clear by an older release still verifies.
   emailVerifyToken: { type: String },
   emailVerifyExpires: { type: Date },
 
   // Password reset fields
+  // resetOtp holds a keyed DIGEST of the six-digit code, not the code.
   resetOtp: { type: String },
   resetOtpExpires: { type: Date },
+  // Wrong guesses spent on the current code. At OTP_MAX_ATTEMPTS the code is
+  // destroyed. Missing on documents written before this field existed, which is
+  // why the controller counts with an atomic $inc rather than a range filter.
+  resetOtpAttempts: { type: Number, default: 0 },
+  // When the current code was issued — enforces the resend cooldown.
+  resetOtpIssuedAt: { type: Date, default: null },
   // NOTE: these two fields MUST exist in the schema — Mongoose strict mode
   // silently drops undeclared fields, which previously broke password reset.
+  // passwordResetToken likewise holds a digest of the single-use token.
   passwordResetToken: { type: String },
   passwordResetTokenExpires: { type: Date },
 

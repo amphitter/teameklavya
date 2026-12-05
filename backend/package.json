@@ -31,7 +31,7 @@
     "test:mgmt": "node tests/mgmt.e2e.js",
     "test:domain": "node tests/domain-config.selftest.js",
     "test:registration-export": "node tests/registration-export.selftest.js",
-    "test:all": "node tests/domain-config.selftest.js && node tests/registration-export.selftest.js && node tests/email-smtp.selftest.js && node tests/password-hash.selftest.js && node tests/session-security.selftest.js && node tests/platform.selftest.js && node tests/phase2.selftest.js && node tests/phase3.selftest.js && node tests/phase4.selftest.js && node tests/phase5.selftest.js && node tests/phase6.selftest.js && node tests/phase7.selftest.js && node tests/phase8.selftest.js && node tests/communications.e2e.js && node tests/social.e2e.js && node tests/community.e2e.js && node tests/quiz.e2e.js && node tests/memories.e2e.js && node tests/mgmt.e2e.js && node tests/live.e2e.js && npm run test:phase9 && npm run test:phase10 && npm run test:phase11 && npm run test:phase12 && npm run test:phase13 && npm run test:scale && npm run test:recovery",
+    "test:all": "node tests/domain-config.selftest.js && node tests/registration-export.selftest.js && node tests/email-smtp.selftest.js && node tests/password-hash.selftest.js && node tests/session-security.selftest.js && node tests/account-recovery.selftest.js && node tests/auth-recovery-flow.selftest.js && node tests/platform.selftest.js && node tests/phase2.selftest.js && node tests/phase3.selftest.js && node tests/phase4.selftest.js && node tests/phase5.selftest.js && node tests/phase6.selftest.js && node tests/phase7.selftest.js && node tests/phase8.selftest.js && node tests/communications.e2e.js && node tests/social.e2e.js && node tests/community.e2e.js && node tests/quiz.e2e.js && node tests/memories.e2e.js && node tests/mgmt.e2e.js && node tests/live.e2e.js && npm run test:phase9 && npm run test:phase10 && npm run test:phase11 && npm run test:phase12 && npm run test:phase13 && npm run test:scale && npm run test:recovery",
     "test:live": "node tests/live.e2e.js",
     "test:load": "node tests/live.load.js",
     "test:load:100": "LIVE_LOAD_CLIENTS=100 REALTIME_CAP_SOCKETS_PER_IP=250 RATE_LIMIT_REALTIME_CONNECT_IP_LIMIT=250 node tests/live.load.js",
@@ -71,7 +71,9 @@
     "test:institution-club": "npm run test:affiliation && npm run test:event-approval",
     "test:email": "node tests/email-smtp.selftest.js",
     "test:password": "node tests/password-hash.selftest.js",
-    "test:session": "node tests/session-security.selftest.js"
+    "test:session": "node tests/session-security.selftest.js",
+    "test:account-recovery": "node tests/account-recovery.selftest.js",
+    "test:auth-recovery-flow": "node tests/auth-recovery-flow.selftest.js"
   },
   "keywords": [],
   "author": "",

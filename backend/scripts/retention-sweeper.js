@@ -100,6 +100,9 @@ async function sweepAuthTokens(User) {
     if (u.resetOtpExpires && u.resetOtpExpires < now) {
       unset.resetOtp = "";
       unset.resetOtpExpires = "";
+      // The guess counter and the issue time belong to the code that just died.
+      unset.resetOtpAttempts = "";
+      unset.resetOtpIssuedAt = "";
     }
     if (u.passwordResetTokenExpires && u.passwordResetTokenExpires < now) {
       unset.passwordResetToken = "";

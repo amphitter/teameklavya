@@ -3,14 +3,18 @@ const { hashPassword, verifyPassword, burnVerificationTime } = require('../utils
 const User = require('../models/user.model');
 const emailService = require('../services/email.service');
 const templates = require('../services/emailTemplates');
-const { generateToken, generateOTP } = require('../utils/crypto');
+const recovery = require('../services/account-recovery.service');
+const { hashSecret } = require('../utils/secret-hash');
 const { frontendBaseUrl } = require('../utils/frontend-url');
 const { isSuperAdminUser } = require('../services/ownership.service');
 const sessionService = require('../services/session.service');
 const { accessTokenSeconds, verifyAccessToken } = require('../utils/tokens');
 const { setRefreshCookie, clearRefreshCookie, readRefreshCookie } = require('../utils/cookies');
 
-const OTP_TTL_MINUTES = Number(process.env.OTP_TTL_MINUTES || 10);
+const OTP_TTL_MINUTES = recovery.OTP_TTL_MINUTES;
+
+/** A failed reset attempt never says which of the two fields was wrong. */
+const RESET_ERROR = 'Invalid or expired reset request';
 
 
 exports.signup = async (req, res) => {
@@ -28,14 +32,16 @@ exports.signup = async (req, res) => {
 
     const passwordHash = await hashPassword(password);
 
-    // create email verification token
-    const verifyToken = generateToken(18);
-    const verifyExpires = new Date(Date.now() + 24 * 3600 * 1000); // 24h
+    /* The token goes into the link; only its digest is stored. The policy
+       module writes onto a plain object so the same rules apply here, on
+       resend, and in the selftest. */
+    const pending = {};
+    const verifyToken = recovery.issueEmailVerificationToken(pending);
 
     const user = await User.create({
       firstName, lastName, email, passwordHash,
-      emailVerifyToken: verifyToken,
-      emailVerifyExpires: verifyExpires
+      emailVerifyToken: pending.emailVerifyToken,
+      emailVerifyExpires: pending.emailVerifyExpires
     });
 
     /* The account already exists by this point — User.create() succeeded above.
@@ -55,9 +61,8 @@ exports.signup = async (req, res) => {
       if (sent && sent.skipped) emailSent = false;
     } catch (err) {
       emailSent = false;
-      console.error(
-        `[signup] verification email FAILED for ${user.email}: ${(err && err.message) || err}`
-      );
+      // No address in the log: who signed up is not something the log needs.
+      console.error(`[signup] verification email FAILED: ${(err && err.message) || err}`);
     }
 
     return res.status(201).json({
@@ -86,11 +91,7 @@ exports.sendVerificationEmail = async (user, verifyUrl) => {
     text,
   });
   if (result && result.skipped) {
-    console.warn(
-      `[signup] verification email NOT SENT for ${user.email} — no email provider configured`
-    );
-  } else {
-    console.log(`Verification email sent to ${user.email}`);
+    console.warn('[signup] verification email NOT SENT — no email provider configured');
   }
   return result;
 };
@@ -117,11 +118,10 @@ exports.resendVerification = async (req, res) => {
     if (user.emailVerified) return res.json({ message: GENERIC });
 
     // Rotate the token: the old one may have been the thing that never arrived.
-    user.emailVerifyToken = generateToken(18);
-    user.emailVerifyExpires = new Date(Date.now() + 24 * 3600 * 1000);
+    const verifyToken = recovery.issueEmailVerificationToken(user);
     await user.save();
 
-    const verifyUrl = `${frontendBaseUrl()}/verify-email?token=${user.emailVerifyToken}&email=${encodeURIComponent(email)}`;
+    const verifyUrl = `${frontendBaseUrl()}/verify-email?token=${verifyToken}&email=${encodeURIComponent(email)}`;
 
     await exports.sendVerificationEmail(user, verifyUrl);
     return res.json({ message: GENERIC });
@@ -139,13 +139,16 @@ exports.verifyEmail = async (req, res) => {
     const { token, email } = req.query;
     if (!token || !email) return res.status(400).send('Missing token or email');
 
-    const user = await User.findOne({ email, emailVerifyToken: token });
-    if (!user) return res.status(400).send('Invalid token or email');
-    if (user.emailVerifyExpires < Date.now()) return res.status(400).send('Token expired');
+    /* The lookup is by address, then a constant-time digest comparison. "Wrong
+       token" and "expired token" get the same answer so the endpoint cannot be
+       used to tell a live link from a dead one. */
+    const user = await User.findOne({ email: String(email).toLowerCase().trim() });
+    if (!user || !recovery.emailVerificationTokenIsValid(user, String(token))) {
+      return res.status(400).send(recovery.GENERIC_LINK_ERROR);
+    }
 
     user.emailVerified = true;
-    user.emailVerifyToken = undefined;
-    user.emailVerifyExpires = undefined;
+    recovery.clearEmailVerificationToken(user);
     await user.save();
 
     // Redirect to frontend success page or return JSON
@@ -244,16 +247,18 @@ exports.login = async (req, res) => {
 
 // Forgot password -> generate OTP and send email (or send reset link)
 exports.requestPasswordReset = async (req, res) => {
+  const GENERIC = 'If the email exists, an OTP has been sent.';
   try {
-    const { email } = req.body;
+    const email = String(req.body?.email || '').toLowerCase().trim();
     if (!email) return res.status(400).json({ message: 'Email required' });
 
     const user = await User.findOne({ email });
-    if (!user) return res.status(200).json({ message: 'If the email exists, an OTP has been sent.' }); // don't reveal existence
+    // don't reveal existence — and answer the same way when the last code was
+    // issued moments ago, so "forgot password" cannot be used as a mail cannon.
+    if (!user) return res.status(200).json({ message: GENERIC });
+    if (!recovery.canIssueOtp(user)) return res.status(200).json({ message: GENERIC });
 
-    const otp = generateOTP(6);
-    user.resetOtp = otp;
-    user.resetOtpExpires = new Date(Date.now() + OTP_TTL_MINUTES * 60 * 1000);
+    const otp = recovery.issueOtp(user);
     await user.save();
 
     /* Deliberately NOT awaited.
@@ -270,14 +275,13 @@ exports.requestPasswordReset = async (req, res) => {
        response, so not awaiting loses nothing — but the rejection is handled
        explicitly so a failed send is logged instead of vanishing. */
     exports.sendResetOtpEmail(user, otp, OTP_TTL_MINUTES).catch((err) => {
-      console.error(
-        `[password-reset] OTP email FAILED for ${user.email}: ${(err && err.message) || err}`
-      );
+      // No address: a reset request is itself sensitive.
+      console.error(`[password-reset] code email FAILED: ${(err && err.message) || err}`);
     });
 
-    return res.json({ message: 'If the email exists, an OTP has been sent.' });
+    return res.json({ message: GENERIC });
   } catch (err) {
-    console.error(err);
+    console.error('[password-reset] request failed:', (err && err.message) || err);
     return res.status(500).json({ message: 'Server error' });
   }
 };
@@ -290,91 +294,144 @@ exports.sendResetOtpEmail = async (user, otp, ttlMinutes) => {
     html,
     text,
   });
-  console.log(`Password reset OTP email sent to ${user.email}`);
 };
 
 exports.verifyResetOtp = async (req, res) => {
+  const INVALID = recovery.GENERIC_CODE_ERROR;
   try {
-    const { email, otp } = req.body;
-    if (!email || !otp) return res.status(400).json({ message: 'Email and OTP required' });
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ message: INVALID, errors: errors.array() });
 
-    const user = await User.findOne({ email, resetOtp: otp });
-    if (!user) return res.status(400).json({ message: 'Invalid OTP' });
-    if (user.resetOtpExpires < Date.now()) return res.status(400).json({ message: 'OTP expired' });
+    const email = String(req.body?.email || '').toLowerCase().trim();
+    const otp = String(req.body?.otp || '').trim();
 
-    // success — return a temporary token to allow password reset (or allow reset directly)
-    const tempToken = generateToken(18);
-    // we can store temp token for short time or just allow direct reset; for simplicity, respond with a temp token
-    user.resetOtp = undefined;
-    user.resetOtpExpires = undefined;
-    user.passwordResetToken = tempToken;
-    user.passwordResetTokenExpires = new Date(Date.now() + 15 * 60 * 1000); // 15m
-    await user.save();
+    const user = await User.findOne({ email });
+    if (!user || !user.resetOtp) {
+      // Hash anyway: a caller must not learn from timing whether the account
+      // (or a live code) exists.
+      hashSecret(otp);
+      return res.status(400).json({ message: INVALID });
+    }
+    if (!(new Date(user.resetOtpExpires).getTime() > Date.now())) {
+      return res.status(400).json({ message: INVALID });
+    }
 
-    return res.json({ tempToken, message: 'OTP verified. Use tempToken to set new password.' });
+    /* Spend one guess, atomically. Reading the counter from the document and
+       incrementing it afterwards would let fifty parallel requests all see
+       "0 used" and each get a free guess; $inc + the returned value makes the
+       limit hold no matter how many arrive at once, and a document written
+       before the counter existed simply starts at 1. */
+    const spent = await User.findOneAndUpdate(
+      { _id: user._id, resetOtp: user.resetOtp },
+      { $inc: { resetOtpAttempts: 1 } },
+      { new: true, projection: { resetOtpAttempts: 1 } }
+    );
+    if (!spent) return res.status(400).json({ message: INVALID });
+
+    const verdict = recovery.evaluateOtp(user, otp, spent.resetOtpAttempts);
+    if (!verdict.ok) {
+      if (verdict.burn) {
+        // Out of guesses: destroy the code. The next one must be requested.
+        await User.updateOne(
+          { _id: user._id },
+          { $unset: { resetOtp: 1, resetOtpExpires: 1 }, $set: { resetOtpAttempts: 0, resetOtpIssuedAt: null } }
+        );
+      }
+      return res.status(400).json({ message: INVALID });
+    }
+
+    // success — a single-use token that allows the password to be set
+    const pending = {};
+    const tempToken = recovery.issueResetToken(pending);
+    const claimed = await User.updateOne(
+      { _id: user._id, resetOtp: user.resetOtp },
+      {
+        $set: {
+          passwordResetToken: pending.passwordResetToken,
+          passwordResetTokenExpires: pending.passwordResetTokenExpires,
+          resetOtpAttempts: 0,
+          resetOtpIssuedAt: null,
+        },
+        $unset: { resetOtp: 1, resetOtpExpires: 1 },
+      }
+    );
+    // A parallel request with the same correct code may have won the race.
+    if (claimed.modifiedCount !== 1) return res.status(400).json({ message: INVALID });
+
+    return res.json({ tempToken, message: 'Code verified. Use the token to set a new password.' });
   } catch (err) {
-    console.error(err);
+    console.error('[password-reset] code check failed:', (err && err.message) || err);
     return res.status(500).json({ message: 'Server error' });
   }
 };
 
 exports.resetPassword = async (req, res) => {
   try {
-    const { email, tempToken, newPassword, confirmPassword } = req.body;
-    
-    console.log("🔐 Reset password request:", { 
-      email, 
-      tempToken: tempToken ? "present" : "missing",
-      newPasswordLength: newPassword?.length 
-    });
-
-    if (!email || !tempToken || !newPassword) {
-      return res.status(400).json({ message: 'Missing required fields' });
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        message: 'Password must be at least 8 characters and include an uppercase letter, a lowercase letter, a number and a symbol.',
+        errors: errors.array(),
+      });
     }
+
+    const { email, tempToken, newPassword, confirmPassword } = req.body;
 
     if (newPassword !== confirmPassword) {
       return res.status(400).json({ message: 'Passwords do not match' });
     }
 
-    // Find user by email and tempToken (passwordResetToken)
-    const user = await User.findOne({ 
-      email, 
-      passwordResetToken: tempToken 
-    });
-    
-    console.log("🔐 User found for reset:", user ? user.email : "none");
-
-    if (!user) {
-      return res.status(400).json({ message: 'Invalid or expired token' });
+    const user = await User.findOne({ email: String(email).toLowerCase().trim() });
+    if (!user || !recovery.resetTokenIsValid(user, String(tempToken || ''))) {
+      return res.status(400).json({ message: RESET_ERROR });
     }
 
-    if (user.passwordResetTokenExpires < Date.now()) {
-      return res.status(400).json({ message: 'Token has expired' });
+    /* Spend the token before doing anything slow, and only once: two parallel
+       requests carrying the same token must not both reset the password. */
+    const consumed = await User.updateOne(
+      { _id: user._id, passwordResetToken: user.passwordResetToken },
+      { $unset: { passwordResetToken: 1, passwordResetTokenExpires: 1 } }
+    );
+    if (consumed.modifiedCount !== 1) {
+      return res.status(400).json({ message: RESET_ERROR });
     }
 
-    console.log("🔐 Token validation successful for:", user.email);
-
-    // Hash new password
     user.passwordHash = await hashPassword(newPassword);
-    
-    // Clear reset tokens
-    user.passwordResetToken = undefined;
-    user.passwordResetTokenExpires = undefined;
-    user.resetOtp = undefined;
-    user.resetOtpExpires = undefined;
-    
+    recovery.clearResetToken(user);
+    recovery.clearOtp(user);
+    /* Whoever reset the password may not be whoever was signed in. Bumping the
+       version invalidates every access token already issued, and the session
+       service ends every refresh token — a stolen session does not survive a
+       password change. */
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
     await user.save();
+    await sessionService.revokeAllForUser(user._id, 'password_reset');
 
-    console.log("🔐 Password reset successful for:", user.email);
+    // Tell the account owner. Fire-and-forget: the password is already changed,
+    // and a mail outage must not turn a successful reset into a 500.
+    exports.sendPasswordChangedEmail(user).catch((err) => {
+      console.error(`[password-reset] change notice FAILED: ${(err && err.message) || err}`);
+    });
 
-    return res.json({ 
+    return res.json({
       success: true,
-      message: 'Password updated successfully' 
+      message: 'Password updated successfully'
     });
   } catch (err) {
-    console.error("❌ Reset password error:", err);
+    console.error('[password-reset] reset failed:', (err && err.message) || err);
     return res.status(500).json({ message: 'Server error during password reset' });
   }
+};
+
+/** "Your password was changed" — the owner's only warning if it was not them. */
+exports.sendPasswordChangedEmail = async (user) => {
+  const { html, text } = templates.passwordChanged({ user, supportEmail: process.env.SUPPORT_EMAIL || '' });
+  return emailService.send({
+    to: user.email,
+    subject: "Your EventHub password was changed",
+    html,
+    text,
+  });
 };
 
 /** What a session records about the device it was started on. */
@@ -494,8 +551,7 @@ exports.revokeSession = async (req, res) => {
 
 exports.getProfile = async (req, res) => {
   try {
-    console.log("🔐 getProfile - User ID:", req.user.id); // Add this for debugging
-    const user = await User.findById(req.user.id).select('-passwordHash -resetOtp -passwordResetToken');
+    const user = await User.findById(req.user.id).select('-passwordHash -resetOtp -passwordResetToken -emailVerifyToken');
     if (!user) return res.status(404).json({ message: 'User not found' });
     
     /* Part 8 §56 — the client propagates identity (header, nav avatar, post

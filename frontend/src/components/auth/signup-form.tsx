@@ -13,6 +13,7 @@ const PASSWORD_RULES = [
   { label: "Uppercase", test: (p: string) => /[A-Z]/.test(p) },
   { label: "Lowercase", test: (p: string) => /[a-z]/.test(p) },
   { label: "Number", test: (p: string) => /[0-9]/.test(p) },
+  { label: "Symbol", test: (p: string) => /[^A-Za-z0-9]/.test(p) },
 ];
 
 export default function SignupForm() {

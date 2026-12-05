@@ -11,6 +11,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
+/** The rule the server enforces on signup and on reset. */
+const PASSWORD_RULES = [
+  { label: "8+ characters", test: (p: string) => p.length >= 8 },
+  { label: "Uppercase", test: (p: string) => /[A-Z]/.test(p) },
+  { label: "Lowercase", test: (p: string) => /[a-z]/.test(p) },
+  { label: "Number", test: (p: string) => /[0-9]/.test(p) },
+  { label: "Symbol", test: (p: string) => /[^A-Za-z0-9]/.test(p) },
+];
+
 export default function ForgotPasswordForm() {
   const [step, setStep] = useState<"request" | "verify" | "reset" | "done">("request");
   const [email, setEmail] = useState("");
@@ -57,7 +66,13 @@ export default function ForgotPasswordForm() {
       setTempToken(res.data.tempToken);
       setStep("reset");
     } catch (err: any) {
-      setError(err.response?.data?.message || "Invalid or expired code");
+      // The server answers every rejected code the same way; say what the
+      // visitor can actually do about it.
+      setError(
+        err.response?.data?.message
+          ? `${err.response.data.message}. Check the digits, or request a new code.`
+          : "Invalid or expired code. Check the digits, or request a new code."
+      );
     } finally {
       setLoading(false);
     }
@@ -70,8 +85,9 @@ export default function ForgotPasswordForm() {
       setError("Passwords do not match.");
       return;
     }
-    if (newPassword.length < 8) {
-      setError("Password must be at least 8 characters.");
+    const missing = PASSWORD_RULES.filter((rule) => !rule.test(newPassword));
+    if (missing.length) {
+      setError(`Password still needs: ${missing.map((rule) => rule.label.toLowerCase()).join(", ")}.`);
       return;
     }
     setLoading(true);
@@ -86,7 +102,9 @@ export default function ForgotPasswordForm() {
       setStep("done");
       toast.success("Password updated — you can log in now.");
     } catch (err: any) {
-      setError(err.response?.data?.message || "Failed to reset password");
+      const data = err.response?.data;
+      const first = Array.isArray(data?.errors) && data.errors.length ? data.errors[0]?.msg : null;
+      setError(data?.message || first || "Failed to reset password");
     } finally {
       setLoading(false);
     }
@@ -227,6 +245,7 @@ export default function ForgotPasswordForm() {
                 required
                 autoComplete="new-password"
                 className="pr-10"
+                aria-describedby="new-password-rules"
               />
               <button
                 type="button"
@@ -238,6 +257,20 @@ export default function ForgotPasswordForm() {
               </button>
             </div>
           </div>
+          <ul id="new-password-rules" className="grid grid-cols-2 gap-1 text-xs">
+            {PASSWORD_RULES.map((rule) => {
+              const met = rule.test(newPassword);
+              return (
+                <li
+                  key={rule.label}
+                  className={met ? "text-success" : "text-muted-foreground"}
+                  aria-live="polite"
+                >
+                  {met ? "✓" : "○"} {rule.label}
+                </li>
+              );
+            })}
+          </ul>
           <div className="space-y-1.5">
             <Label htmlFor="confirmPassword">Confirm new password</Label>
             <Input

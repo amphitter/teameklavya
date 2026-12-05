@@ -307,3 +307,30 @@ exports.registrationConfirmed = ({ user, event }) => {
     text: `Hey ${user.firstName},\n\nYour registration for ${event.title} is confirmed!\n\nDate: ${fmtDate(event.startDate)}\n${eventLocation(event)}`,
   };
 };
+
+/**
+ * Sent after a successful password reset. If the reset was not the owner's
+ * doing, this is the only warning they get — so it says what to do, not just
+ * what happened.
+ */
+exports.passwordChanged = ({ user, supportEmail = "" }) => {
+  const help = supportEmail
+    ? ` If this wasn't you, contact us immediately at <a href="mailto:${escapeHtml(supportEmail)}" style="color:${BRAND.blue};">${escapeHtml(supportEmail)}</a> and reset your password from the sign-in page.`
+    : " If this wasn't you, reset your password from the sign-in page immediately and contact support.";
+  const body = `
+    <h2 style="margin:0 0 12px;color:${BRAND.navy};font-size:20px;">Your password was changed</h2>
+    <p style="margin:0 0 6px;">Hey ${escapeHtml(user.firstName)},</p>
+    <p style="margin:0 0 6px;">The password for your EventHub account was just reset. Every other device has been signed out.</p>
+    <p style="margin:0;">${help}</p>`;
+  return {
+    html: layout({
+      title: "Your EventHub password was changed",
+      previewText: "Your EventHub password was changed",
+      body,
+      footerNote: "You are receiving this because a password reset was completed for your account.",
+    }),
+    text: `Hey ${user.firstName},\n\nThe password for your EventHub account was just reset. Every other device has been signed out.${
+      supportEmail ? `\n\nIf this wasn't you, contact us immediately at ${supportEmail} and reset your password.` : "\n\nIf this wasn't you, reset your password immediately and contact support."
+    }`,
+  };
+};

@@ -16,7 +16,9 @@ router.post('/signup', limiters.authLogin, [
   body('firstName').isLength({ min: 1 }).trim().escape(),
   body('lastName').isLength({ min: 1 }).trim().escape(),
   body('email').isEmail().normalizeEmail(),
-  body('password').isStrongPassword({ minLength: 8, minUppercase: 1, minLowercase: 1, minNumbers: 1 }),
+  // minSymbols defaults to 1 in express-validator; spelled out so the rule the
+  // frontend checklist shows and the rule enforced here cannot drift apart.
+  body('password').isStrongPassword({ minLength: 8, minUppercase: 1, minLowercase: 1, minNumbers: 1, minSymbols: 1 }),
   body('confirmPassword').exists(),
   body('acceptTerms').isBoolean(),
 ], authCtrl.signup);
@@ -33,8 +35,18 @@ router.post('/login', limiters.authLogin, [
 // Password reset flows — very strict (5/15m) to prevent abuse
 router.post('/resend-verification', limiters.authPassword, [body('email').isEmail().normalizeEmail()], authCtrl.resendVerification);
 router.post('/password/forgot', limiters.authPassword, [body('email').isEmail().normalizeEmail()], authCtrl.requestPasswordReset);
-router.post('/password/verify-otp', limiters.authPassword, authCtrl.verifyResetOtp);
-router.post('/password/reset', limiters.authPassword, authCtrl.resetPassword);
+router.post('/password/verify-otp', limiters.authPassword, [
+  body('email').isEmail().normalizeEmail(),
+  body('otp').isLength({ min: 6, max: 6 }).isNumeric(),
+], authCtrl.verifyResetOtp);
+// The new password must satisfy the same rule as signup — a reset is not a
+// way around it.
+router.post('/password/reset', limiters.authPassword, [
+  body('email').isEmail().normalizeEmail(),
+  body('tempToken').isLength({ min: 16, max: 128 }),
+  body('newPassword').isStrongPassword({ minLength: 8, minUppercase: 1, minLowercase: 1, minNumbers: 1, minSymbols: 1 }),
+  body('confirmPassword').exists(),
+], authCtrl.resetPassword);
 
 // Session lifecycle. `refresh` and `logout` authenticate with the HttpOnly
 // refresh cookie, so they are CSRF-guarded; the rest use the access token.

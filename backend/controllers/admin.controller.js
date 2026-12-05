@@ -43,7 +43,7 @@ exports.getDashboardStats = async (req, res) => {
 exports.getAllUsers = async (req, res) => {
   try {
     const users = await User.find()
-      .select("-passwordHash -resetOtp -passwordResetToken -oauthProviders")
+      .select("-passwordHash -resetOtp -passwordResetToken -emailVerifyToken -oauthProviders")
       .sort({ createdAt: -1 });
     res.json({ users });
   } catch (err) {
@@ -82,7 +82,7 @@ exports.exportUsersCSV = async (req, res) => {
 /** The actual CSV build — kept separate so the lock wraps it without re-indent. */
 async function buildUsersCsv(req, res) {
   const users = await User.find()
-    .select("-passwordHash -resetOtp -passwordResetToken -oauthProviders")
+    .select("-passwordHash -resetOtp -passwordResetToken -emailVerifyToken -oauthProviders")
     .sort({ createdAt: -1 });
 
   const jsonData = users.map(u => ({

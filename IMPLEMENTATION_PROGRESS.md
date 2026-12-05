@@ -33,7 +33,7 @@ backend test files, 8 frontend test files, 0 CI workflows; `npm audit` backend
 | B1 | Dependency advisories | DONE | backend 21 → 0; frontend 14 → 1 (`tar`, install-time, accepted). nodemailer 10.6.3, ws 8.23.1, Next 15.5.29, sharp 0.35.6. New `tests/email-smtp.selftest.js` (4 checks) proves the SMTP path and recipient-injection fix |
 | B2 | Argon2id | DONE | `utils/password.js` (Argon2id 19 MiB / t=2 / p=1; bcrypt verified and re-hashed on sign-in; unknown e-mail burns time). `tests/password-hash.selftest.js` 7/0. Commit `007ea98` |
 | B3 | Sessions, refresh rotation, cookies, CSRF | DONE | Backend session service + routes; frontend migrated off `localStorage["token"]`. `tests/session-security.selftest.js` 19/0, `frontend/tests/session.test.js` 27/0, `tsc` 0, parse gate 225, `next build` OK. **Not verified:** database-backed integration and a real HTTP/browser run (sandbox limits) |
-| B4 | OTP / reset / verification hardening | NOT STARTED | |
+| B4 | OTP / reset / verification hardening | DONE | Codes, reset tokens and verification tokens stored as keyed digests; 5 guesses per code (atomic); 60 s resend cooldown; generic answers; single-use reset token; a reset revokes every session and notifies the owner. `tests/account-recovery.selftest.js` 20/0, `tests/auth-recovery-flow.selftest.js` 17/0 (real routes, in-memory doubles). **Not verified:** against MongoDB |
 | B5 | MFA | NOT STARTED | |
 | B6 | Account throttling, sign-in alerts | NOT STARTED | |
 | B7 | Headers, OAuth state, rate-limit switch, EXIF, IPv6 key | NOT STARTED | |
@@ -132,6 +132,33 @@ Environment: `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_TTL_DAYS`,
 (documented in `backend/.env.example`); `NEXT_PUBLIC_API_URL=same-origin` +
 `BACKEND_PROXY_URL` in `frontend/.env.example`.
 
+### B4 — what changed (account recovery)
+
+- `utils/secret-hash.js` — HMAC-SHA256 digests (`d1:` prefix) for short-lived
+  secrets, constant-time comparison, and a fallback that still accepts a value
+  written in the clear by the previous release.
+- `services/account-recovery.service.js` — the policy as pure functions: issue,
+  evaluate, burn, cooldown, single-use reset token, verification token.
+- `controllers/auth.controller.js` — every flow goes through the policy; the
+  guess counter is an atomic `$inc` whose returned value decides the verdict;
+  the reset token is spent before the password is hashed; a completed reset
+  bumps `tokenVersion`, calls `revokeAllForUser(…, 'password_reset')` and sends
+  a "password was changed" e-mail; no address, token or password length is
+  logged.
+- `routes/auth.routes.js` — the reset inputs are validated (six numeric digits;
+  the same password rule as signup, now stated explicitly including the symbol
+  express-validator has always required). The signup and reset forms show that
+  symbol in their checklists; they did not before.
+- `models/user.model.js` — `resetOtpAttempts`, `resetOtpIssuedAt`;
+  `scripts/retention-sweeper.js` clears them with an expired code.
+- Environment: `OTP_MAX_ATTEMPTS`, `OTP_RESEND_COOLDOWN_SECONDS`,
+  `RESET_TOKEN_TTL_MINUTES`, `EMAIL_VERIFY_TTL_HOURS`, `AUTH_TOKEN_SECRET`
+  (all optional; documented in `backend/.env.example`).
+
+Residual: the verification link is a `GET` whose token is in the query string,
+as before. It is single-use, lives 24 hours, and the backend logs `req.path`
+without the query string.
+
 ## Next step
 
-Start **B4** (OTP / reset / verification hardening), then B5 → B6 → B7 → B8 → B9.
+Start **B5** (MFA for administrators and organizers), then B6 → B7 → B8 → B9.

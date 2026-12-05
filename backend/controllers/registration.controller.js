@@ -32,6 +32,12 @@ const {
   cursor: { parseLimit },
 } = require("../repositories");
 const { streamCsv } = require("../utils/csv-stream");
+const {
+  buildExportColumns,
+  selectColumns,
+  parseRequestedColumns,
+  toRow,
+} = require("../utils/registration-export");
 const { clampQuery } = require("../utils/regex");
 
 /* ── Registration status ─────────────────────────────────── */
@@ -291,10 +297,78 @@ exports.getEventResponses = async (req, res, next) => {
 };
 
 /**
+ * GET /api/registration/responses/:eventId/export/columns
+ *
+ * The columns an admin may export for this event, grouped for the export
+ * dialog: participant, registration, profile, ticket & check-in, and every
+ * question a participant could have answered. `default` marks the selection
+ * used when no `columns` parameter is sent.
+ */
+exports.getExportColumns = async (req, res, next) => {
+  try {
+    const { eventId } = req.params;
+    if (!isValidObjectId(eventId)) {
+      return res.status(400).json({ success: false, message: "Invalid event id" });
+    }
+
+    // requireEventManager has already loaded the event and checked access.
+    const event = req.managedEvent;
+    const [storedAnswerLabels, hasTickets] = await Promise.all([
+      RegistrationRepository.distinctAnswerLabels(eventId),
+      Ticket.exists({ eventId }),
+    ]);
+
+    res.json({
+      success: true,
+      columns: buildExportColumns(event, storedAnswerLabels),
+      hasTickets: Boolean(hasTickets),
+    });
+  } catch (error) {
+    console.error("Get export columns error:", error);
+    return next(error);
+  }
+};
+
+/**
+ * Pair each batch of registrations with its tickets, one bounded query per
+ * batch — the export must stay O(batch) in memory (§40).
+ *
+ * The (eventId, userId) index is not unique and nothing stops a participant
+ * from holding more than one ticket, so the pick has to be deliberate rather
+ * than whatever the database happens to return first: the ticket that was
+ * actually checked in wins, then the most recent one.
+ */
+async function* withTickets(eventId, batches) {
+  for await (const rows of batches) {
+    if (!rows.length) continue;
+    const userIds = rows.map((r) => r.userId?._id ?? r.userId).filter(Boolean);
+    const tickets = userIds.length
+      ? await Ticket.find({ eventId, userId: { $in: userIds } })
+          .select("userId status checkedIn checkInTime")
+          .sort({ checkedIn: -1, createdAt: -1 })
+          .lean()
+      : [];
+    const byUser = new Map();
+    for (const ticket of tickets) {
+      const key = String(ticket.userId);
+      if (!byUser.has(key)) byUser.set(key, ticket);
+    }
+    yield rows.map((response) => ({
+      response,
+      ticket: byUser.get(String(response.userId?._id ?? response.userId)) || null,
+    }));
+  }
+}
+
+/**
  * GET /api/registration/responses/:eventId/export
  *
  * Streams the CSV batch-by-batch instead of building it in memory (§40).
  * Memory is now O(batch), not O(event size).
+ *
+ * `?columns=<key>&columns=<key>…` selects columns from the catalogue returned
+ * by …/export/columns. Without it the default selection is exported, which is
+ * the file this endpoint has always produced.
  */
 exports.exportRegistrations = async (req, res, next) => {
   try {
@@ -310,44 +384,33 @@ exports.exportRegistrations = async (req, res, next) => {
       return res.status(404).json({ message: "No registrations found" });
     }
 
-    const event = await Event.findById(eventId).select("registrationForm slug title").lean();
+    // requireEventManager has already loaded the event; the lookup is only a
+    // fallback for a caller that reaches this handler another way.
+    const event =
+      req.managedEvent ||
+      (await Event.findById(eventId).select("registrationForm slug title requiredProfileFields").lean());
 
-    // Column order is derived from the event's own form definition, so it is
-    // stable across batches (a later form edit doesn't shift columns mid-file).
-    const formLabels = (event?.registrationForm || []).map((f) => f.label).filter(Boolean);
-    const header = [
-      "Registration Date",
-      "Name",
-      "Email",
-      "Status",
-      "Institution",
-      "Course",
-      "Year",
-      ...formLabels,
-    ];
+    // Column order comes from the event's form definition plus the labels
+    // actually stored, so it is stable across batches (a later form edit
+    // doesn't shift columns mid-file).
+    const storedAnswerLabels = await RegistrationRepository.distinctAnswerLabels(eventId);
+    const columns = buildExportColumns(event, storedAnswerLabels);
+    const selected = selectColumns(columns, parseRequestedColumns(req.query.columns));
+    if (!selected.length) {
+      return res.status(400).json({ success: false, message: "Select at least one column to export" });
+    }
+    const needsTickets = selected.some((c) => c.group === "ticket");
 
     const filename = `registrations-${eventId}-${new Date().toISOString().split("T")[0]}.csv`;
+    const batches = RegistrationRepository.iterateByEvent({ eventId });
 
     await streamCsv(res, {
       filename,
-      header,
-      iterate: RegistrationRepository.iterateByEvent({ eventId }),
-      toRow: (r) => {
-        const u = r.userId || {};
-        const answers = new Map((r.answers || []).map((a) => [a.fieldLabel, a.value]));
-        return [
-          new Date(r.createdAt).toLocaleDateString(),
-          `${u.firstName || ""} ${u.lastName || ""}`.trim(),
-          u.email || "",
-          r.status,
-          u.profile?.institution || "N/A",
-          u.profile?.course || "N/A",
-          u.profile?.year || "N/A",
-          // Only the columns in the header — extra answers are omitted so the
-          // file stays rectangular.
-          ...formLabels.map((label) => answers.get(label) ?? ""),
-        ];
-      },
+      header: selected.map((c) => c.label),
+      iterate: needsTickets ? withTickets(eventId, batches) : batches,
+      toRow: needsTickets
+        ? ({ response, ticket }) => toRow(selected, response, ticket)
+        : (response) => toRow(selected, response),
     });
   } catch (error) {
     console.error("Export registrations error:", error);

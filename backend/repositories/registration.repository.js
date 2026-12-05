@@ -130,6 +130,17 @@ async function* iterateByEvent({ eventId, batchSize = EXPORT_BATCH }) {
 }
 
 /**
+ * Every distinct question label that has at least one stored answer for an
+ * event. The export options need this: a question that was removed from the
+ * form after people answered it still belongs in "the form they filled".
+ * The result is bounded by the number of questions, not by the event size.
+ */
+async function distinctAnswerLabels(eventId) {
+  const labels = await RegistrationResponse.distinct("answers.fieldLabel", { eventId });
+  return (labels || []).filter((label) => typeof label === "string" && label);
+}
+
+/**
  * Registration counts for MANY events in ONE aggregation (§36).
  * Before: 2 queries per event id — the admin dashboard passed every event id.
  * Results are written through to the per-event count cache so the single
@@ -283,6 +294,7 @@ module.exports = {
   RegistrationRepository: {
     listByEvent,
     iterateByEvent,
+    distinctAnswerLabels,
     countsBatch,
     countByEvent,
     statsByEvent,

@@ -5,10 +5,19 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
 import { api } from "@/utils/api";
-import { PageLoader, ErrorState, EmptyState } from "@/components/states";
+import { PageLoader, ErrorState, EmptyState, Skeleton } from "@/components/states";
 import { EventTabs } from "@/components/admin/event-tabs";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import {
   ChevronDown,
@@ -32,6 +41,22 @@ interface ResponseItem {
   status: "confirmed" | "pending";
   createdAt: string;
 }
+
+/** One exportable column, as described by …/export/columns. */
+interface ExportColumn {
+  key: string;
+  label: string;
+  group: string;
+  default: boolean;
+}
+
+const EXPORT_GROUPS = [
+  { id: "participant", title: "Participant", hint: "Who registered" },
+  { id: "registration", title: "Registration", hint: "When, and how it came in" },
+  { id: "profile", title: "Profile", hint: "From the participant's account" },
+  { id: "ticket", title: "Ticket & check-in", hint: "QR ticket status and attendance" },
+  { id: "form", title: "Form answers", hint: "Every question a participant answered" },
+];
 
 /**
  * Debounce a fast-changing value (Part 5, §39).
@@ -64,6 +89,16 @@ export default function EventRegistrationsPage() {
   const [statusFilter, setStatusFilter] = useState<"all" | "confirmed" | "pending">("all");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+
+  // Export options: the columns this event offers and the admin's selection.
+  const [exportOpen, setExportOpen] = useState(false);
+  const [columns, setColumns] = useState<ExportColumn[]>([]);
+  const [columnsLoading, setColumnsLoading] = useState(false);
+  const [columnsError, setColumnsError] = useState(false);
+  const [hasTickets, setHasTickets] = useState(true);
+  /* null until the options have loaded once — then the admin's own choice,
+     kept for as long as the page stays open. */
+  const [selectedKeys, setSelectedKeys] = useState<string[] | null>(null);
 
   // Cursor pagination state (§7) — matches the backend page envelope.
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -134,10 +169,59 @@ export default function EventRegistrationsPage() {
     setLoadingMore(false);
   };
 
+  /**
+   * Open the export dialog. The column list is re-read on every open so a
+   * question added or removed since the last visit shows up; a selection the
+   * admin already made is kept, minus any column that no longer exists.
+   */
+  const openExport = async () => {
+    setExportOpen(true);
+    setColumnsLoading(true);
+    setColumnsError(false);
+    try {
+      const res = await api.get(`/registration/responses/${id}/export/columns`);
+      const cols: ExportColumn[] = res.data?.columns ?? [];
+      const available = new Set(cols.map((c) => c.key));
+      setColumns(cols);
+      setHasTickets(res.data?.hasTickets !== false);
+      setSelectedKeys((prev) =>
+        prev === null ? cols.filter((c) => c.default).map((c) => c.key) : prev.filter((k) => available.has(k))
+      );
+    } catch {
+      setColumnsError(true);
+    } finally {
+      setColumnsLoading(false);
+    }
+  };
+
+  const selected = selectedKeys ?? [];
+
+  const toggleColumn = (key: string) =>
+    setSelectedKeys((prev) => {
+      const current = prev ?? [];
+      return current.includes(key) ? current.filter((k) => k !== key) : [...current, key];
+    });
+
+  const toggleGroup = (group: string) => {
+    const keys = columns.filter((c) => c.group === group).map((c) => c.key);
+    const allPicked = keys.every((k) => selected.includes(k));
+    setSelectedKeys((prev) => {
+      const current = prev ?? [];
+      return allPicked ? current.filter((k) => !keys.includes(k)) : [...new Set([...current, ...keys])];
+    });
+  };
+
+  const resetColumns = () => setSelectedKeys(columns.filter((c) => c.default).map((c) => c.key));
+
   const exportCsv = async () => {
+    if (!selected.length) return;
     setExporting(true);
     try {
-      const res = await api.get(`/registration/responses/${id}/export`, { responseType: "blob" });
+      // Repeated `columns` parameters, not a comma-joined string: a question
+      // label may itself contain a comma.
+      const query = new URLSearchParams();
+      selected.forEach((key) => query.append("columns", key));
+      const res = await api.get(`/registration/responses/${id}/export?${query.toString()}`, { responseType: "blob" });
       const url = URL.createObjectURL(
         res.data instanceof Blob ? res.data : new Blob([res.data], { type: "text/csv" })
       );
@@ -147,8 +231,22 @@ export default function EventRegistrationsPage() {
       a.click();
       URL.revokeObjectURL(url);
       toast.success("CSV downloaded");
-    } catch {
-      toast.error("Export failed");
+      setExportOpen(false);
+    } catch (err: any) {
+      // A blob response carries the server's JSON error as its body.
+      let message = "Export failed";
+      const data = err?.response?.data;
+      if (data instanceof Blob) {
+        try {
+          const parsed = JSON.parse(await data.text());
+          if (parsed?.message) message = parsed.message;
+        } catch {
+          /* not JSON — keep the generic message */
+        }
+      } else if (data?.message) {
+        message = data.message;
+      }
+      toast.error(message);
     } finally {
       setExporting(false);
     }
@@ -184,11 +282,110 @@ export default function EventRegistrationsPage() {
           <Button variant="outline" asChild className="min-h-11">
             <Link href={`/admin/events/${id}/scan`}>Scan tickets</Link>
           </Button>
-          <Button onClick={exportCsv} disabled={exporting || total === 0} className="min-h-11">
-            <Download className="mr-2 h-4 w-4" /> {exporting ? "Exporting…" : "Export CSV"}
+          <Button onClick={openExport} disabled={total === 0} className="min-h-11">
+            <Download className="mr-2 h-4 w-4" /> Export CSV
           </Button>
         </div>
       </div>
+
+      {/* What goes into the CSV. The default is the export as it has always
+          been; everything else — ticket/check-in, the built-in fields, a
+          single question — is one tick away. */}
+      <Dialog open={exportOpen} onOpenChange={(open) => !exporting && setExportOpen(open)}>
+        <DialogContent className="max-h-[90dvh] max-w-xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Export registrations</DialogTitle>
+            <DialogDescription>
+              Choose what to include in the CSV. All {total} registration{total === 1 ? "" : "s"} are exported —
+              the search and status filters on this page do not apply.
+            </DialogDescription>
+          </DialogHeader>
+
+          {columnsLoading ? (
+            <div className="space-y-3 py-2">
+              <Skeleton className="h-24" />
+              <Skeleton className="h-24" />
+            </div>
+          ) : columnsError ? (
+            <div className="py-6 text-center">
+              <p className="text-sm text-muted-foreground">Couldn&apos;t load the export options.</p>
+              <Button variant="outline" size="sm" className="mt-3" onClick={openExport}>
+                Try again
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {EXPORT_GROUPS.map((group) => {
+                const cols = columns.filter((c) => c.group === group.id);
+                if (!cols.length) return null;
+                const picked = cols.filter((c) => selected.includes(c.key)).length;
+                return (
+                  <section key={group.id} className="rounded-xl border border-border p-3.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-foreground">{group.title}</h3>
+                        <p className="text-xs text-muted-foreground">{group.hint}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleGroup(group.id)}
+                        className="shrink-0 rounded-md px-1.5 py-1 text-xs font-semibold text-primary hover:underline"
+                      >
+                        {picked === cols.length ? "Clear" : "Select all"}
+                      </button>
+                    </div>
+                    <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                      {cols.map((c) => {
+                        /* A question label may contain spaces or punctuation,
+                           which an id must not — so ids come from the index. */
+                        const domId = `export-${columns.indexOf(c)}`;
+                        return (
+                          <div
+                            key={c.key}
+                            className="flex min-h-11 items-center gap-2.5 rounded-lg border border-border px-3 py-2 hover:bg-muted/40"
+                          >
+                            <Checkbox
+                              id={domId}
+                              checked={selected.includes(c.key)}
+                              onCheckedChange={() => toggleColumn(c.key)}
+                            />
+                            <label
+                              htmlFor={domId}
+                              className="min-w-0 flex-1 cursor-pointer break-words text-sm text-foreground"
+                            >
+                              {c.label}
+                            </label>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {group.id === "ticket" && !hasTickets && (
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        No tickets have been issued for this event yet.
+                      </p>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          )}
+
+          <DialogFooter className="gap-2 sm:justify-between">
+            <Button variant="ghost" size="sm" onClick={resetColumns} disabled={columnsLoading || !!columnsError || exporting}>
+              Reset to defaults
+            </Button>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="outline" onClick={() => setExportOpen(false)} disabled={exporting}>
+                Cancel
+              </Button>
+              <Button onClick={exportCsv} disabled={exporting || columnsLoading || !!columnsError || selected.length === 0}>
+                <Download className="mr-2 h-4 w-4" />
+                {exporting ? "Exporting…" : `Download CSV (${selected.length})`}
+              </Button>
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <EventTabs active="registrations" />
 

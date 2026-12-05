@@ -272,9 +272,39 @@ and rotates it on every use. The mitigations are:
 - Unverified and suspended accounts are rejected with distinct statuses.
 - Repeated failures are rate-limited (§29).
 
+### The second factor
+
+TOTP (RFC 6238), six digits, 30-second steps, one step of drift either side.
+
+- **A password is not a session.** On an account with MFA, `POST /auth/login`
+  (and the Google exchange) answers with a five-minute challenge, not a token
+  and not a refresh cookie. `POST /auth/mfa/login` spends the challenge and
+  creates the session.
+- **A challenge is a row, not a token.** `models/mfaChallenge.model.js` — five
+  wrong guesses are counted against the challenge itself and it is deleted;
+  a JWT could not be counted or revoked.
+- **A code is single-use.** The accepted time step is claimed with one atomic
+  update (`mfa.lastStep < step`), so parallel answers cannot both win, and a
+  code seen over a shoulder cannot be replayed inside its window.
+- **At rest.** The shared secret is sealed with AES-256-GCM under a key from
+  the environment; the recovery codes are keyed digests. A database dump
+  yields neither. Losing the key means every enrolled user sets MFA up again.
+- **What it protects.** An enrolled account's privileged actions — the admin
+  API, moderation, event deletion, every event-management route (the
+  registration export included) and every live-session control — require a
+  session that answered the second factor. `session.mfaVerifiedAt` decides;
+  the `amr` claim in the access token is informational.
+- **Enrolment is opt-in** until `MFA_REQUIRE_PRIVILEGED=1`. Enrolling ends
+  every other session, because those were created under the old rules.
+- **Break-glass.** An admin with a verified session can clear another user's
+  second factor (audited, sessions ended, owner e-mailed). If the only admin
+  is the locked-out one, `MFA_RESET_EMAIL=… node scripts/reset-mfa.js` does it
+  from the server — which needs infrastructure access, not just a password.
+
 ### What is never logged
 
-Passwords, OTPs, tokens and reset links.
+Passwords, OTPs, TOTP secrets, recovery codes, challenge tokens, tokens and
+reset links.
 ## 7. Error handling
 
 No infrastructure detail reaches a user. A user sees a stable error code and a

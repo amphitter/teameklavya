@@ -191,6 +191,29 @@ const userSchema = new mongoose.Schema({
   passwordResetToken: { type: String },
   passwordResetTokenExpires: { type: Date },
 
+  // ── Multi-factor authentication (TOTP, RFC 6238) ──────────────
+  // `enabled` is readable everywhere (the admin and organizer gates need it).
+  // Everything else is excluded from queries by default: the secret is a
+  // credential, and the recovery codes are digests that no caller needs.
+  mfa: {
+    enabled: { type: Boolean, default: false },
+    enabledAt: { type: Date, default: null },
+    // Sealed with AES-256-GCM (utils/secret-box.js) — never stored in the clear.
+    secret: { type: String, select: false },
+    // The secret being enrolled, until the user proves a code from it.
+    pendingSecret: { type: String, select: false },
+    pendingExpires: { type: Date, select: false },
+    // Keyed digests of the single-use recovery codes.
+    backupCodes: {
+      type: [{ hash: { type: String, required: true }, usedAt: { type: Date, default: null } }],
+      default: [],
+      select: false,
+    },
+    // Last accepted time step: a code from this step or an earlier one is a
+    // replay and is refused.
+    lastStep: { type: Number, default: 0, select: false },
+  },
+
   // ── Onboarding (User onboarding & profile personalization) ──
   ageConfirmed: { type: Boolean, default: false },
   ageConfirmedAt: { type: Date, default: null },

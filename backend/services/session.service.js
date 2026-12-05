@@ -34,7 +34,14 @@ class SessionError extends Error {
 const metaOf = (meta = {}) => ({
   userAgent: String(meta.userAgent || "").slice(0, 300),
   ip: String(meta.ip || "").slice(0, 64),
+  authMethod: meta.authMethod === "oauth" ? "oauth" : "pwd",
 });
+
+const signFor = (user, session) =>
+  signAccessToken(user, session._id, {
+    authMethod: session.authMethod,
+    mfaVerified: Boolean(session.mfaVerifiedAt),
+  });
 
 /** Start a new session (new family) for a user who has just authenticated. */
 async function issueSession(user, meta = {}) {
@@ -44,9 +51,11 @@ async function issueSession(user, meta = {}) {
     familyId: crypto.randomUUID(),
     tokenHash: hash,
     ...metaOf(meta),
+    // Only set when the caller has just answered a second-factor challenge.
+    mfaVerifiedAt: meta.mfaVerified ? new Date() : null,
     expiresAt: refreshTokenExpiry(),
   });
-  return { accessToken: signAccessToken(user, session._id), refreshToken: token, session };
+  return { accessToken: signFor(user, session), refreshToken: token, session };
 }
 
 async function revokeFamily(familyId, reason) {
@@ -99,9 +108,12 @@ async function rotateSession(refreshToken, meta = {}) {
     familyId: session.familyId,
     tokenHash: next.hash,
     ...metaOf(meta),
+    // Rotation must not change what the session has proved.
+    authMethod: session.authMethod,
+    mfaVerifiedAt: session.mfaVerifiedAt,
     expiresAt: refreshTokenExpiry(),
   });
-  return { accessToken: signAccessToken(user, successor._id), refreshToken: next.token, session: successor };
+  return { accessToken: signFor(user, successor), refreshToken: next.token, session: successor };
 }
 
 /** End the session that owns this refresh token (and its rotation chain). */
@@ -142,6 +154,35 @@ async function isSessionActive(sessionId) {
   return Boolean(await Session.exists({ _id: sessionId, revokedAt: null }));
 }
 
+/** Liveness plus "has this session answered a second factor?" in one read. */
+async function sessionAuthState(sessionId) {
+  if (!sessionId) return { active: false, mfaVerified: false };
+  const session = await Session.findById(sessionId).select("revokedAt mfaVerifiedAt").lean();
+  if (!session || session.revokedAt) return { active: false, mfaVerified: false };
+  return { active: true, mfaVerified: Boolean(session.mfaVerifiedAt) };
+}
+
+/** Record that this session has answered a second-factor challenge. */
+async function markMfaVerified(sessionId) {
+  if (!sessionId) return false;
+  const result = await Session.updateOne(
+    { _id: sessionId, revokedAt: null },
+    { $set: { mfaVerifiedAt: new Date() } }
+  );
+  return Boolean(result && result.modifiedCount === 1);
+}
+
+/**
+ * End every session of a user except the one named. Used when the security of
+ * the account changes (MFA on or off): the other devices were authenticated
+ * under the old rules, so they start again. An unknown session id revokes all
+ * of them — the safe direction.
+ */
+async function revokeOtherSessions(userId, sessionId, reason) {
+  const current = sessionId ? await Session.findById(sessionId).select("familyId").lean() : null;
+  return revokeAllForUser(userId, reason, { exceptFamilyId: current ? current.familyId : null });
+}
+
 /**
  * The second caller of a near-simultaneous rotation (two tabs of the same
  * browser refreshing at once). It presented a token that was valid a moment
@@ -171,7 +212,7 @@ async function resumeSupersededSession(refreshToken) {
 
   const user = await User.findById(session.userId);
   if (!user || user.bannedAt || user.suspendedAt) return null;
-  return { accessToken: signAccessToken(user, successor._id), session: successor };
+  return { accessToken: signFor(user, successor), session: successor };
 }
 
 /**
@@ -203,5 +244,8 @@ module.exports = {
   revokeById,
   listSessions,
   isSessionActive,
+  sessionAuthState,
+  markMfaVerified,
+  revokeOtherSessions,
   consumeOneTimeCode,
 };

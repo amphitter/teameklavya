@@ -34,7 +34,7 @@ backend test files, 8 frontend test files, 0 CI workflows; `npm audit` backend
 | B2 | Argon2id | DONE | `utils/password.js` (Argon2id 19 MiB / t=2 / p=1; bcrypt verified and re-hashed on sign-in; unknown e-mail burns time). `tests/password-hash.selftest.js` 7/0. Commit `007ea98` |
 | B3 | Sessions, refresh rotation, cookies, CSRF | DONE | Backend session service + routes; frontend migrated off `localStorage["token"]`. `tests/session-security.selftest.js` 19/0, `frontend/tests/session.test.js` 27/0, `tsc` 0, parse gate 225, `next build` OK. **Not verified:** database-backed integration and a real HTTP/browser run (sandbox limits) |
 | B4 | OTP / reset / verification hardening | DONE | Codes, reset tokens and verification tokens stored as keyed digests; 5 guesses per code (atomic); 60 s resend cooldown; generic answers; single-use reset token; a reset revokes every session and notifies the owner. `tests/account-recovery.selftest.js` 20/0, `tests/auth-recovery-flow.selftest.js` 17/0 (real routes, in-memory doubles). **Not verified:** against MongoDB |
-| B5 | MFA | NOT STARTED | |
+| B5 | MFA (TOTP) | DONE | RFC 6238 second factor: sealed secret, single-use codes, 10 recovery codes, five-guess sign-in challenge, enrolment ends other sessions, privileged-access gate (admin API, moderation, event management, registration export, live controls over HTTP and Socket.IO), Google sign-in cannot bypass it, admin reset + CLI break-glass. Opt-in until `MFA_REQUIRE_PRIVILEGED=1`. `tests/mfa.selftest.js` 33/0, `tests/mfa-flow.selftest.js` 29/0. Frontend: settings section, login code step, OAuth callback. **Not verified:** against MongoDB, or in a browser |
 | B6 | Account throttling, sign-in alerts | NOT STARTED | |
 | B7 | Headers, OAuth state, rate-limit switch, EXIF, IPv6 key | NOT STARTED | |
 | B8 | CI pipeline | NOT STARTED | |
@@ -159,6 +159,36 @@ Residual: the verification link is a `GET` whose token is in the query string,
 as before. It is single-use, lives 24 hours, and the backend logs `req.path`
 without the query string.
 
+### B5 — what changed (multi-factor authentication)
+
+- `utils/totp.js` — TOTP/HOTP and base32, written against the RFC's test
+  vectors rather than pulled in as a dependency. `utils/secret-box.js` seals
+  the shared secret with AES-256-GCM under `MFA_ENCRYPTION_KEY`
+  (`AUTH_TOKEN_SECRET`, then `JWT_SECRET`, as fallbacks).
+- `services/mfa.service.js` — enrolment (pending until a code proves it),
+  verification with single-use steps, recovery codes as keyed digests,
+  disable, and the sign-in challenge. `models/mfaChallenge.model.js` is a row
+  rather than a token: a JWT could not be counted or revoked.
+- `services/privileged-access.service.js` — one rule, shared by every caller:
+  an account with MFA acts only from a session that answered the second
+  factor; with `MFA_REQUIRE_PRIVILEGED=1` a privileged account must enrol.
+  `session.mfaVerifiedAt` is the authority; the `amr` claim in the access
+  token is informational and survives rotation.
+- The gate is mounted on the admin API, the moderation actions, event
+  deletion, `requireEventManager` (so every event-management route, including
+  the registration export) and every organizer control in the realtime engine.
+- `controllers/auth.controller.js` — `login` returns a challenge instead of a
+  session for an enrolled account; `/auth/mfa/{login,status,setup,verify,
+  disable,backup-codes}`. `routes/google.routes.js` does the same for Google.
+- Break-glass: `POST /api/admin/users/:id/mfa-reset` (audited, ends that
+  account's sessions, e-mails the owner) and `scripts/reset-mfa.js` for the
+  case where the only admin is the locked-out one.
+- Frontend: a two-factor section in Settings (QR, manual key, recovery codes
+  shown once, regenerate, turn off), a code step on the login screen, the
+  OAuth callback handing its challenge to that step, and `api.js` ending a
+  session that is refused a privileged action for want of the second factor.
+
 ## Next step
 
-Start **B5** (MFA for administrators and organizers), then B6 → B7 → B8 → B9.
+Start **B6** (per-account throttling and new-device sign-in alerts), then
+B7 → B8 → B9.

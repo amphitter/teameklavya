@@ -439,7 +439,12 @@ const expectSessionError = async (fn, code) => {
       const source = read(file);
       assert.ok(source.includes("verifyAccessToken"), `${file} uses the shared verifier`);
       assert.ok(!/jwt\.verify\(/.test(source), `${file} must not verify tokens ad hoc`);
-      assert.ok(source.includes("isSessionActive"), `${file} honours per-device revocation`);
+      // `sessionAuthState` is the same liveness check plus the second-factor
+      // flag, in one read; both are accepted.
+      assert.ok(
+        source.includes("isSessionActive") || source.includes("sessionAuthState"),
+        `${file} honours per-device revocation`
+      );
     }
   });
 

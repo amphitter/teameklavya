@@ -1,6 +1,6 @@
 import axios from "axios";
 import { API_BASE, API_ORIGIN, API_ROOT, SAME_ORIGIN } from "@/utils/api-base";
-import { getToken, refreshAccessToken } from "@/utils/session";
+import { getToken, refreshAccessToken, endSession } from "@/utils/session";
 
 export { SAME_ORIGIN, API_ORIGIN, API_ROOT };
 
@@ -75,6 +75,16 @@ api.interceptors.response.use(
         original.headers.Authorization = `Bearer ${token}`;
         return api.request(original);
       }
+    }
+
+    // A privileged action refused because this session never answered the
+    // second factor. The session cannot do those actions at all, so it is
+    // ended and the user signs in again — with their code this time.
+    const data = err.response?.data;
+    if (isBrowser && status === 403 && data?.error?.code === "MFA_REQUIRED" && data?.mfaEnrolled === true) {
+      await endSession();
+      window.location.assign("/login?reason=mfa");
+      return Promise.reject(err);
     }
 
     console.error("API Error:", err.response?.data || err.message);

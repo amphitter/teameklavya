@@ -5,6 +5,11 @@ const Ticket = require("../models/ticket.model");
 const RegistrationResponse = require("../models/registrationResponse.model");
 const { Parser } = require("json2csv");
 const infrastructureService = require("../services/infrastructure.service");
+const mfaService = require("../services/mfa.service");
+const sessionService = require("../services/session.service");
+const AuditLog = require("../models/auditLog.model");
+const emailService = require("../services/email.service");
+const templates = require("../services/emailTemplates");
 
 exports.getDashboardStats = async (req, res) => {
   try {
@@ -279,5 +284,52 @@ exports.getInfrastructure = async (req, res) => {
   } catch (error) {
     console.error("Infrastructure report error:", error.message);
     res.status(500).json({ success: false, message: "Failed to build the infrastructure report" });
+  }
+};
+
+/**
+ * POST /admin/users/:id/mfa-reset — break-glass.
+ *
+ * The way out for someone who lost their authenticator AND their recovery
+ * codes: an administrator clears the second factor so the account can sign in
+ * with a password again. It lowers the account's security, so it is written to
+ * the audit log, it ends every session of that account, and the owner is told
+ * by e-mail. A user who still has a code turns MFA off from their own settings
+ * instead; this is not a convenience shortcut.
+ */
+exports.resetUserMfa = async (req, res) => {
+  try {
+    const target = await User.findById(req.params.id).select("_id firstName email").lean();
+    if (!target) return res.status(404).json({ success: false, message: "User not found" });
+
+    const result = await mfaService.resetForUser(target._id);
+    if (!result.ok) return res.status(404).json({ success: false, message: "User not found" });
+
+    if (result.wasEnabled) {
+      // Nothing minted before this moment may keep working.
+      await sessionService.revokeAllForUser(target._id, "mfa_reset");
+      await User.updateOne({ _id: target._id }, { $inc: { tokenVersion: 1 } });
+
+      const { html, text } = templates.mfaReset({ user: target, supportEmail: process.env.SUPPORT_EMAIL || "" });
+      emailService
+        .send({
+          to: target.email,
+          subject: "Two-factor authentication was reset on your EventHub account",
+          html,
+          text,
+        })
+        .catch((error) => console.error(`[mfa] reset notice FAILED: ${(error && error.message) || error}`));
+    }
+
+    AuditLog.create({
+      actor: req.user.id,
+      action: "mfa_reset",
+      details: JSON.stringify({ target: String(target._id), wasEnabled: result.wasEnabled }),
+    }).catch((error) => console.error("[mfa] audit write FAILED:", (error && error.message) || error));
+
+    return res.json({ success: true, wasEnabled: result.wasEnabled });
+  } catch (error) {
+    console.error("[mfa] admin reset failed:", (error && error.message) || error);
+    return res.status(500).json({ success: false, message: "Server error" });
   }
 };

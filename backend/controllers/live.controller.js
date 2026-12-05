@@ -5,6 +5,7 @@
  */
 const Event = require("../models/event.model");
 const { canManageEvent } = require("../middleware/auth.middleware");
+const { isMfaSatisfied } = require("../services/privileged-access.service");
 const { canAccessPrivateEvent } = require("../services/event-permissions.service");
 const realtime = require("../services/realtime.service");
 const resultService = require("../services/result.service");
@@ -14,7 +15,7 @@ const { certificateFor, qualifiedCodes } = require("../services/completion.servi
 // GET /api/events/:id/live/state — role-scoped (participant vs organizer)
 exports.getLiveState = async (req, res) => {
   try {
-    const result = await realtime.liveStateFor(req.params.id, req.user);
+    const result = await realtime.liveStateFor(req.params.id, req.user, Boolean(req.session?.mfaVerified));
     if (result.notFound) {
       return res.status(404).json({ success: false, message: "Event not found" });
     }
@@ -66,7 +67,11 @@ exports.getEventResults = async (req, res) => {
     if (!result) {
       return res.status(500).json({ success: false, message: "Couldn't build results" });
     }
-    const isOrganizer = await canManageEvent(req.user, event);
+    // Organizer analytics are for a session that answered the second factor
+    // when the organizer has MFA on.
+    const isOrganizer =
+      (await canManageEvent(req.user, event)) &&
+      (await isMfaSatisfied(req.user.id, Boolean(req.session?.mfaVerified)));
     const payload = {
       success: true,
       event: { title: event.title, slug: event.slug, liveState: event.liveState },

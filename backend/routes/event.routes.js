@@ -13,6 +13,7 @@ const {
   optionalUser,
   requireEventManager,
 } = require("../middleware/auth.middleware");
+const { requireMfaIfPrivileged } = require("../services/privileged-access.service");
 const { requireEventCreation } = require("../middleware/enforcement.middleware");
 
 // Public routes
@@ -63,7 +64,7 @@ router.post("/:id/interest", requireAuth, limiters.event, eventController.toggle
 router.put("/:id", requireAuth, requireEventManager, eventController.updateEvent);
 router.patch("/:id/archive", requireAuth, requireEventManager, eventController.setEventArchived);
 // Hard deletion is intentionally not included in Organization Event Manager scope.
-router.delete("/:id", requireAuth, requireAdmin, eventController.deleteEvent);
+router.delete("/:id", requireAuth, requireAdmin, requireMfaIfPrivileged(), eventController.deleteEvent);
 
 // Event-scoped RSVP/invitation actions. Global all-user announcements remain
 // platform-admin-only because they are not limited to the Event audience.

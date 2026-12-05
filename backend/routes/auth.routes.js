@@ -32,6 +32,32 @@ router.post('/login', limiters.authLogin, [
   body('password').exists(),
 ], authCtrl.login);
 
+// Second factor. `code` is either a six-digit TOTP code or a ten-character
+// recovery code (with or without its dash), so both shapes pass validation and
+// the service decides which one it was.
+const mfaCode = () =>
+  body('code')
+    .trim()
+    .matches(/^(\d{6}|[A-Za-z2-9]{5}-?[A-Za-z2-9]{5})$/)
+    .withMessage('Enter the 6-digit code from your authenticator app, or a recovery code');
+
+// The second half of a sign-in. Public: the challenge token is the credential.
+router.post('/mfa/login', limiters.authMfa, [
+  body('challengeToken').isLength({ min: 32, max: 128 }),
+  mfaCode(),
+], authCtrl.mfaLogin);
+
+// Enrolment and management — a signed-in user only. The limiter comes after
+// `requireAuth` so its bucket is per user rather than per shared address.
+router.get('/mfa/status', limiters.authMe, requireAuth, authCtrl.mfaStatus);
+router.post('/mfa/setup', limiters.authMe, requireAuth, authCtrl.mfaSetup);
+router.post('/mfa/verify', requireAuth, limiters.authMfa, [mfaCode()], authCtrl.mfaVerify);
+router.post('/mfa/disable', requireAuth, limiters.authMfa, [
+  body('password').exists(),
+  mfaCode(),
+], authCtrl.mfaDisable);
+router.post('/mfa/backup-codes', requireAuth, limiters.authMfa, [mfaCode()], authCtrl.mfaBackupCodes);
+
 // Password reset flows — very strict (5/15m) to prevent abuse
 router.post('/resend-verification', limiters.authPassword, [body('email').isEmail().normalizeEmail()], authCtrl.resendVerification);
 router.post('/password/forgot', limiters.authPassword, [body('email').isEmail().normalizeEmail()], authCtrl.requestPasswordReset);

@@ -8,6 +8,8 @@ const { hashSecret } = require('../utils/secret-hash');
 const { frontendBaseUrl } = require('../utils/frontend-url');
 const { isSuperAdminUser } = require('../services/ownership.service');
 const sessionService = require('../services/session.service');
+const mfaService = require('../services/mfa.service');
+const privileged = require('../services/privileged-access.service');
 const { accessTokenSeconds, verifyAccessToken } = require('../utils/tokens');
 const { setRefreshCookie, clearRefreshCookie, readRefreshCookie } = require('../utils/cookies');
 
@@ -211,38 +213,285 @@ exports.login = async (req, res) => {
       }
     }
 
+    // The password is correct — but on an account with a second factor that is
+    // only the first half. No session, no cookie and no access token are issued
+    // here; the caller gets a short-lived challenge to answer instead.
+    if (user.mfa && user.mfa.enabled) {
+      const challenge = await mfaService.createChallenge(user, requestMeta(req));
+      return res.json({
+        mfaRequired: true,
+        challengeToken: challenge.token,
+        expiresIn: challenge.expiresIn,
+      });
+    }
+
     const { accessToken: token, refreshToken } = await sessionService.issueSession(user, requestMeta(req));
     setRefreshCookie(res, refreshToken);
-    /* `_id` is the canonical key — /auth/me and every other endpoint return
-       it, and the frontend compares against it to decide ownership (sent vs
-       received messages, post authorship, follow state). Returning only `id`
-       here meant the stored session user had no `_id` at all, so every one of
-       those comparisons silently evaluated false.
-       `id` is kept for any existing client that already depends on it. */
     return res.json({
       token,
       expiresIn: accessTokenSeconds(),
-      user: {
-        _id: user._id,
-        id: user._id,
-        firstName: user.firstName,
-        lastName: user.lastName,
-        email: user.email,
-        username: user.username,
-        role: user.role,
-        isSuperAdmin: isSuperAdminUser(user),
-        /* The shell renders the account avatar, the nav avatar and every
-         * cached author label from THIS payload — it is the only identity the
-         * client stores. Leaving `profile` out meant a member with a photo saw
-         * their initials in the header next to a profile page that showed the
-         * photo, for the whole session, with nothing to refresh it (§7). */
-        profile: user.profile,
-      },
+      user: sessionUserPayload(user),
     });
   } catch (err) {
     console.error(err);
     return res.status(500).json({ message: 'Server error' });
   }
+};
+
+/**
+ * The identity a sign-in returns.
+ *
+ * `_id` is the canonical key — /auth/me and every other endpoint return it, and
+ * the frontend compares against it to decide ownership (sent vs received
+ * messages, post authorship, follow state). Returning only `id` meant the
+ * stored session user had no `_id` at all, so every one of those comparisons
+ * silently evaluated false. `id` is kept for clients that already depend on it.
+ *
+ * `profile` is included because the shell renders the account avatar, the nav
+ * avatar and every cached author label from this payload — the only identity
+ * the client stores. Leaving it out meant a member with a photo saw their
+ * initials in the header next to a profile page that showed the photo, for the
+ * whole session, with nothing to refresh it.
+ */
+function sessionUserPayload(user) {
+  return {
+    _id: user._id,
+    id: user._id,
+    firstName: user.firstName,
+    lastName: user.lastName,
+    email: user.email,
+    username: user.username,
+    role: user.role,
+    isSuperAdmin: isSuperAdminUser(user),
+    profile: user.profile,
+    mfaEnabled: Boolean(user.mfa && user.mfa.enabled),
+  };
+}
+
+/** A suspended or banned account gets a 403 body, or null when it may proceed. */
+function restrictionResponse(user) {
+  if (user.bannedAt) {
+    return {
+      banned: true,
+      message: user.banReason ? `Your account has been permanently banned: ${user.banReason}` : 'Your account has been permanently banned.',
+    };
+  }
+  if (user.suspendedAt) {
+    const expired = user.suspensionExpiresAt && new Date(user.suspensionExpiresAt).getTime() < Date.now();
+    if (!expired) {
+      return {
+        suspended: true,
+        expiresAt: user.suspensionExpiresAt,
+        message: user.suspensionReason
+          ? `Your account has been suspended: ${user.suspensionReason}`
+          : 'Your account has been suspended.',
+      };
+    }
+  }
+  return null;
+}
+
+/* ── Multi-factor authentication ───────────────────────────────────────────
+ * Every answer a user can give is one of two things: a six-digit TOTP code,
+ * or a ten-character recovery code. The route validators accept both shapes;
+ * the service decides which it was.
+ */
+const MFA_CODE_INVALID = 'That code is not valid. Check your authenticator app, or use a recovery code.';
+const MFA_SELECT = '+mfa.secret +mfa.backupCodes +mfa.lastStep +mfa.pendingSecret +mfa.pendingExpires';
+
+/** Answers 400 with the validator's messages when the body is malformed. */
+function rejectInvalid(req, res) {
+  const errors = validationResult(req);
+  if (errors.isEmpty()) return false;
+  res.status(400).json({ errors: errors.array() });
+  return true;
+}
+
+/**
+ * POST /auth/mfa/login — the second half of a sign-in.
+ * Public: the challenge token is the credential, and it is spent on success.
+ */
+exports.mfaLogin = async (req, res) => {
+  const GENERIC = 'Invalid or expired verification code';
+  if (rejectInvalid(req, res)) return;
+  try {
+    const { challengeToken, code } = req.body || {};
+    const result = await mfaService.consumeChallenge(challengeToken, code);
+    if (!result.ok) {
+      if (result.reason === 'burned') {
+        return res.status(401).json({ message: 'Too many attempts. Please sign in again.', mfaExpired: true });
+      }
+      if (result.reason === 'expired') {
+        return res.status(401).json({ message: 'This sign-in attempt expired. Please sign in again.', mfaExpired: true });
+      }
+      return res.status(401).json({
+        message: GENERIC,
+        ...(typeof result.attemptsLeft === 'number' ? { attemptsLeft: result.attemptsLeft } : {}),
+      });
+    }
+
+    const user = result.user;
+    // The account can be restricted while the challenge is open.
+    const restricted = restrictionResponse(user);
+    if (restricted) return res.status(403).json(restricted);
+
+    const { accessToken: token, refreshToken } = await sessionService.issueSession(user, {
+      ...requestMeta(req),
+      mfaVerified: true,
+    });
+    setRefreshCookie(res, refreshToken);
+    return res.json({
+      token,
+      expiresIn: accessTokenSeconds(),
+      user: sessionUserPayload(user),
+    });
+  } catch (err) {
+    console.error('[mfa] sign-in failed:', (err && err.message) || err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+};
+
+/** GET /auth/mfa/status — what the security settings screen shows. */
+exports.mfaStatus = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id).select('+mfa.backupCodes email role mfa.enabled mfa.enabledAt');
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    return res.json({
+      success: true,
+      enabled: Boolean(user.mfa && user.mfa.enabled),
+      enabledAt: (user.mfa && user.mfa.enabledAt) || null,
+      backupCodesRemaining: user.mfa && user.mfa.enabled ? mfaService.backupCodesRemaining(user) : 0,
+      // Not enforced anywhere yet — but an organizer or admin should be told.
+      recommended: await privileged.isPrivilegedUser({ id: user._id, role: user.role, email: user.email }),
+      // A session that did not answer the second factor cannot use privileged
+      // actions; the screen says so instead of leaving the user to find out
+      // from a 403.
+      sessionVerified: Boolean(req.session && req.session.mfaVerified),
+    });
+  } catch (err) {
+    console.error('[mfa] status failed:', (err && err.message) || err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+};
+
+/** POST /auth/mfa/setup — start enrolment. The secret is not active until verified. */
+exports.mfaSetup = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id).select(MFA_SELECT);
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    if (user.mfa && user.mfa.enabled) {
+      return res.status(409).json({ message: 'Two-factor authentication is already on.' });
+    }
+    const setup = await mfaService.beginSetup(user);
+    return res.json({ success: true, ...setup });
+  } catch (err) {
+    console.error('[mfa] setup failed:', (err && err.message) || err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+};
+
+/**
+ * POST /auth/mfa/verify — prove a code from the secret being enrolled.
+ * On success the caller is told the recovery codes exactly once.
+ */
+exports.mfaVerify = async (req, res) => {
+  if (rejectInvalid(req, res)) return;
+  try {
+    const user = await User.findById(req.user.id).select(MFA_SELECT);
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    if (user.mfa && user.mfa.enabled) {
+      return res.status(409).json({ message: 'Two-factor authentication is already on.' });
+    }
+    const result = await mfaService.confirmSetup(user, req.body?.code);
+    if (!result.ok) {
+      const message =
+        result.reason === 'expired'
+          ? 'This setup expired. Start again and scan the new code.'
+          : MFA_CODE_INVALID;
+      return res.status(400).json({ message, reason: result.reason });
+    }
+
+    // This session just proved the second factor; the others never did, so they
+    // are signed out rather than silently upgraded.
+    await sessionService.markMfaVerified(req.session?.id);
+    await sessionService.revokeOtherSessions(req.user.id, req.session?.id, 'mfa_enabled');
+
+    exports.sendMfaChangedEmail(user, true).catch((err) => {
+      console.error(`[mfa] change notice FAILED: ${(err && err.message) || err}`);
+    });
+
+    return res.json({ success: true, backupCodes: result.backupCodes });
+  } catch (err) {
+    console.error('[mfa] verify failed:', (err && err.message) || err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+};
+
+/**
+ * POST /auth/mfa/disable — turn it off.
+ * Needs the password AND a current code: a stolen session alone, or a stolen
+ * password alone, must not be enough to remove the second factor.
+ */
+exports.mfaDisable = async (req, res) => {
+  if (rejectInvalid(req, res)) return;
+  try {
+    const user = await User.findById(req.user.id).select(`+passwordHash ${MFA_SELECT}`);
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    if (!user.mfa || !user.mfa.enabled) {
+      return res.status(409).json({ message: 'Two-factor authentication is not on.' });
+    }
+
+    const { password, code } = req.body || {};
+    if (!user.passwordHash) {
+      return res.status(400).json({ message: 'Set a password first, then turn off two-factor authentication.' });
+    }
+    const { valid } = await verifyPassword(user.passwordHash, password || '');
+    if (!valid) return res.status(401).json({ message: 'Password is incorrect.' });
+
+    const result = await mfaService.disable(user, (account) => mfaService.verifyCode(account, code).then((r) => r.ok));
+    if (!result.ok) {
+      return res.status(401).json({ message: result.reason === 'unverified' ? MFA_CODE_INVALID : 'Could not turn off two-factor authentication.' });
+    }
+
+    await sessionService.revokeOtherSessions(req.user.id, req.session?.id, 'mfa_disabled');
+    exports.sendMfaChangedEmail(user, false).catch((err) => {
+      console.error(`[mfa] change notice FAILED: ${(err && err.message) || err}`);
+    });
+    return res.json({ success: true });
+  } catch (err) {
+    console.error('[mfa] disable failed:', (err && err.message) || err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+};
+
+/** POST /auth/mfa/backup-codes — replace the recovery codes. Needs a TOTP code. */
+exports.mfaBackupCodes = async (req, res) => {
+  if (rejectInvalid(req, res)) return;
+  try {
+    const user = await User.findById(req.user.id).select(MFA_SELECT);
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    const result = await mfaService.regenerateBackupCodes(user, req.body?.code);
+    if (!result.ok) {
+      return res.status(result.reason === 'disabled' ? 409 : 401).json({
+        message: result.reason === 'disabled' ? 'Two-factor authentication is not on.' : MFA_CODE_INVALID,
+      });
+    }
+    return res.json({ success: true, backupCodes: result.backupCodes });
+  } catch (err) {
+    console.error('[mfa] backup codes failed:', (err && err.message) || err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+};
+
+/** "Two-factor authentication was turned on/off" — the owner's only warning. */
+exports.sendMfaChangedEmail = async (user, enabled) => {
+  const { html, text } = templates.mfaChanged({ user, enabled, supportEmail: process.env.SUPPORT_EMAIL || '' });
+  return emailService.send({
+    to: user.email,
+    subject: enabled ? 'Two-factor authentication is on for your EventHub account' : 'Two-factor authentication was turned off',
+    html,
+    text,
+  });
 };
 
 // Forgot password -> generate OTP and send email (or send reset link)
@@ -573,7 +822,8 @@ exports.getProfile = async (req, res) => {
         verified: user.verified,
         profile: user.profile,
         socialSettings: user.socialSettings,
-        emailVerified: user.emailVerified
+        emailVerified: user.emailVerified,
+        mfaEnabled: Boolean(user.mfa && user.mfa.enabled)
       }
     });
   } catch (err) {

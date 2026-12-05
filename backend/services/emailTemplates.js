@@ -334,3 +334,65 @@ exports.passwordChanged = ({ user, supportEmail = "" }) => {
     }`,
   };
 };
+
+/**
+ * "Two-factor authentication was turned on / off".
+ *
+ * Turning it OFF is the one that matters: it is how an attacker who has a
+ * password tries to make the second factor go away, and this is the only
+ * warning the owner gets. Turning it on gets a short confirmation.
+ */
+exports.mfaChanged = ({ user, enabled, supportEmail = "" }) => {
+  const help = supportEmail
+    ? ` If this wasn't you, contact us immediately at <a href="mailto:${escapeHtml(supportEmail)}" style="color:${BRAND.blue};">${escapeHtml(supportEmail)}</a> and reset your password from the sign-in page.`
+    : " If this wasn't you, reset your password from the sign-in page immediately and contact support.";
+  const headline = enabled ? "Two-factor authentication is on" : "Two-factor authentication was turned off";
+  const detail = enabled
+    ? "From now on, signing in needs a code from your authenticator app as well as your password. Your other devices have been signed out."
+    : "Your account is back to password-only sign-in, and your other devices have been signed out. Recovery codes that were left are no longer valid.";
+  const body = `
+    <h2 style="margin:0 0 12px;color:${BRAND.navy};font-size:20px;">${headline}</h2>
+    <p style="margin:0 0 6px;">Hey ${escapeHtml(user.firstName)},</p>
+    <p style="margin:0 0 6px;">${detail}</p>
+    <p style="margin:0;">${help}</p>`;
+  return {
+    html: layout({
+      title: headline,
+      previewText: headline,
+      body,
+      footerNote: "You are receiving this because the two-factor settings of your account changed.",
+    }),
+    text: `Hey ${user.firstName},\n\n${detail}${
+      supportEmail ? `\n\nIf this wasn't you, contact us immediately at ${supportEmail} and reset your password.` : "\n\nIf this wasn't you, reset your password immediately and contact support."
+    }`,
+  };
+};
+
+/**
+ * "An administrator reset your two-factor authentication."
+ *
+ * Sent only for the break-glass reset. It must be impossible to miss: the
+ * account is back to password-only sign-in, and the owner may be the one who
+ * lost their phone — or the one being attacked.
+ */
+exports.mfaReset = ({ user, supportEmail = "" }) => {
+  const help = supportEmail
+    ? ` If you did not ask for this, contact us immediately at <a href="mailto:${escapeHtml(supportEmail)}" style="color:${BRAND.blue};">${escapeHtml(supportEmail)}</a> and reset your password.`
+    : " If you did not ask for this, reset your password immediately and contact support.";
+  const body = `
+    <h2 style="margin:0 0 12px;color:${BRAND.navy};font-size:20px;">Two-factor authentication was reset</h2>
+    <p style="margin:0 0 6px;">Hey ${escapeHtml(user.firstName || "there")},</p>
+    <p style="margin:0 0 6px;">An EventHub administrator turned off two-factor authentication on your account, and every device has been signed out. You can sign in with your password alone, and set it up again from Settings.</p>
+    <p style="margin:0;">${help}</p>`;
+  return {
+    html: layout({
+      title: "Two-factor authentication was reset",
+      previewText: "Two-factor authentication was reset",
+      body,
+      footerNote: "You are receiving this because an administrator reset the two-factor settings of your account.",
+    }),
+    text: `Hey ${user.firstName || "there"},\n\nAn EventHub administrator turned off two-factor authentication on your account, and every device has been signed out. You can sign in with your password alone, and set it up again from Settings.${
+      supportEmail ? `\n\nIf you did not ask for this, contact us immediately at ${supportEmail} and reset your password.` : "\n\nIf you did not ask for this, reset your password immediately and contact support."
+    }`,
+  };
+};

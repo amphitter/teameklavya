@@ -84,10 +84,15 @@ async function sweepAuthTokens(User) {
       { emailVerifyExpires: { $ne: null, $lt: now } },
       { resetOtpExpires: { $ne: null, $lt: now } },
       { passwordResetTokenExpires: { $ne: null, $lt: now } },
+      // An MFA enrolment that was started and abandoned: the pending secret is
+      // useless once its window has passed, and it is a credential.
+      { "mfa.pendingExpires": { $ne: null, $lt: now } },
     ],
   };
 
-  const candidates = await User.find(match).select("_id emailVerifyExpires resetOtpExpires passwordResetTokenExpires").lean();
+  const candidates = await User.find(match)
+    .select("_id emailVerifyExpires resetOtpExpires passwordResetTokenExpires mfa.pendingExpires")
+    .lean();
   if (!candidates.length) return { examined: 0, cleared: 0, skipped: true };
 
   const batch = candidates.slice(0, MAX);
@@ -107,6 +112,10 @@ async function sweepAuthTokens(User) {
     if (u.passwordResetTokenExpires && u.passwordResetTokenExpires < now) {
       unset.passwordResetToken = "";
       unset.passwordResetTokenExpires = "";
+    }
+    if (u.mfa && u.mfa.pendingExpires && u.mfa.pendingExpires < now) {
+      unset["mfa.pendingSecret"] = "";
+      unset["mfa.pendingExpires"] = "";
     }
     return Object.keys(unset).length
       ? { updateOne: { filter: { _id: u._id }, update: { $unset: unset } } }

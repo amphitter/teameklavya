@@ -4,6 +4,7 @@ const passport = require('passport');
 const router = express.Router();
 const jwt = require('jsonwebtoken');
 const sessionService = require('../services/session.service');
+const mfaService = require('../services/mfa.service');
 const { ISSUER, AUDIENCE, accessTokenSeconds } = require('../utils/tokens');
 const { setRefreshCookie } = require('../utils/cookies');
 const User = require('../models/user.model');
@@ -78,9 +79,26 @@ router.post('/google/exchange', async (req, res) => {
       });
     }
 
+    // Google proves the first factor; it says nothing about the second. An
+    // account with MFA gets a challenge here exactly as it would after a
+    // password — otherwise "sign in with Google" would be a way around MFA.
+    if (user.mfa && user.mfa.enabled) {
+      const challenge = await mfaService.createChallenge(user, {
+        userAgent: req.headers['user-agent'] || '',
+        ip: req.ip || req.socket?.remoteAddress || '',
+      });
+      return res.json({
+        success: true,
+        mfaRequired: true,
+        challengeToken: challenge.token,
+        expiresIn: challenge.expiresIn,
+      });
+    }
+
     const { accessToken: token, refreshToken } = await sessionService.issueSession(user, {
       userAgent: req.headers['user-agent'] || '',
       ip: req.ip || req.socket?.remoteAddress || '',
+      authMethod: 'oauth',
     });
     setRefreshCookie(res, refreshToken);
 
@@ -95,6 +113,7 @@ router.post('/google/exchange', async (req, res) => {
         email: user.email,
         role: user.role,
         isSuperAdmin: isSuperAdminUser(user),
+        mfaEnabled: false,
       },
     });
   } catch (error) {

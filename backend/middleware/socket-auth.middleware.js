@@ -5,7 +5,7 @@
  */
 const User = require("../models/user.model");
 const { verifyAccessToken } = require("../utils/tokens");
-const { isSessionActive } = require("../services/session.service");
+const { sessionAuthState } = require("../services/session.service");
 
 async function socketAuth(socket, next) {
   try {
@@ -18,8 +18,13 @@ async function socketAuth(socket, next) {
       return next(new Error(JSON.stringify({ code: "AUTH_FAILED", message: "Invalid or expired token" })));
     }
     const decoded = verified.payload;
-    if (decoded.sid && !(await isSessionActive(decoded.sid))) {
-      return next(new Error(JSON.stringify({ code: "AUTH_FAILED", message: "Session revoked" })));
+    let mfaVerified = false;
+    if (decoded.sid) {
+      const state = await sessionAuthState(decoded.sid);
+      if (!state.active) {
+        return next(new Error(JSON.stringify({ code: "AUTH_FAILED", message: "Session revoked" })));
+      }
+      mfaVerified = state.mfaVerified;
     }
 
     const user = await User.findById(decoded.id).select("suspendedAt suspensionExpiresAt bannedAt banReason tokenVersion").lean();
@@ -43,6 +48,7 @@ async function socketAuth(socket, next) {
     }
 
     socket.data.user = { id: String(decoded.id), tokenVersion: decoded.tokenVersion, sessionId: decoded.sid || null };
+    socket.data.mfaVerified = mfaVerified;
     next();
   } catch (error) {
     next(new Error(JSON.stringify({ code: "INTERNAL", message: "Authentication check failed" })));

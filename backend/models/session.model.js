@@ -20,6 +20,15 @@ const sessionSchema = new mongoose.Schema(
     ip: { type: String, default: "" },
     lastUsedAt: { type: Date, default: Date.now },
     expiresAt: { type: Date, required: true },
+    /** How the first factor was answered: "pwd" or "oauth". Inherited on rotation. */
+    authMethod: { type: String, default: "pwd" },
+    /**
+     * When this session answered the second factor. Null for a session that
+     * only ever presented a password — including every session created before
+     * MFA was switched on. The privileged-access gate reads this, so a stolen
+     * password cannot be traded for admin rights on an account that has MFA.
+     */
+    mfaVerifiedAt: { type: Date, default: null },
   },
   { timestamps: true }
 );

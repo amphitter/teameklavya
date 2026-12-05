@@ -27,8 +27,19 @@ function accessTokenSeconds() {
   return Number(match[1]) * unit;
 }
 
-function signAccessToken(user, sessionId) {
+/**
+ * @param {object} user
+ * @param {string} sessionId
+ * @param {{authMethod?: string, mfaVerified?: boolean}} [state]
+ *   `amr` (RFC 8176) records HOW this session authenticated: `pwd` or `oauth`,
+ *   plus `mfa` when the second factor was answered. It is informational — the
+ *   session row is the authority and every gate reads it from there — but it
+ *   makes a token self-describing for logs and for other services.
+ */
+function signAccessToken(user, sessionId, { authMethod = "pwd", mfaVerified = false } = {}) {
   if (!process.env.JWT_SECRET) throw new Error("JWT_SECRET is not configured");
+  const amr = [authMethod === "oauth" ? "oauth" : "pwd"];
+  if (mfaVerified) amr.push("mfa");
   return jwt.sign(
     {
       sub: String(user._id),
@@ -39,6 +50,7 @@ function signAccessToken(user, sessionId) {
       typ: "access",
       sid: String(sessionId),
       tokenVersion: user.tokenVersion || 0,
+      amr,
       jti: crypto.randomUUID(),
     },
     process.env.JWT_SECRET,

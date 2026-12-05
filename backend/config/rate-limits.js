@@ -55,6 +55,10 @@ const DEFAULTS = {
   AUTH_ME:       { limit: 120, windowMs: MINUTE },       // session check generous, per user ID
   AUTH_REFRESH:  { limit: 30,  windowMs: MINUTE },       // token rotation, per refresh token (IP fallback)
   AUTH_PASSWORD: { limit: 5,   windowMs: 15 * MINUTE },  // password forgot/reset very strict
+  // Second-factor answers. Each challenge allows five guesses of its own, and a
+  // challenge needs a correct password to obtain; this caps how many
+  // challenges one address can answer, per IP.
+  AUTH_MFA:      { limit: 20,  windowMs: 15 * MINUTE },
   SOCIAL:        { limit: 30,  windowMs: MINUTE },
   MESSAGING:     { limit: 20,  windowMs: MINUTE },
   SEARCH:        { limit: 30,  windowMs: MINUTE },
@@ -183,6 +187,7 @@ const limiters = {
   authMe: createLimiter("AUTH_ME"),
   authRefresh: createLimiter("AUTH_REFRESH", { keyGenerator: refreshKeyGenerator, skip: skipWithoutRefreshCookie }),
   authPassword: createLimiter("AUTH_PASSWORD"),
+  authMfa: createLimiter("AUTH_MFA"),
   social: createLimiter("SOCIAL"),
   messaging: createLimiter("MESSAGING"),
   search: createLimiter("SEARCH"),

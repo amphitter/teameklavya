@@ -42,6 +42,17 @@ export default function OAuthCallback() {
         );
         const data = await res.json();
 
+        // Google proves the first factor only. An account with two-factor
+        // authentication gets a challenge here, exactly as after a password;
+        // the sign-in is finished on the login screen with the code.
+        if (res.ok && data.success && data.mfaRequired && data.challengeToken) {
+          try {
+            sessionStorage.setItem("eh_mfa_challenge", data.challengeToken);
+          } catch {}
+          router.replace("/login?mfa=1");
+          return;
+        }
+
         if (!res.ok || !data.success || !data.token) {
           throw new Error(data.message || "Login failed");
         }

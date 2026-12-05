@@ -52,6 +52,10 @@ const ERROR_CODES = Object.freeze({
   PROVIDER_UNAVAILABLE: "PROVIDER_UNAVAILABLE",
   TIMEOUT: "TIMEOUT",
   INTERNAL_ERROR: "INTERNAL_ERROR",
+  // Refusals that are not "forbidden": each says what would make it pass.
+  MFA_REQUIRED: "MFA_REQUIRED",
+  CSRF_ORIGIN: "CSRF_ORIGIN",
+  CSRF_HEADER: "CSRF_HEADER",
 });
 
 /** Part 5 names → §30 names. Only used to normalise stale strings. */

@@ -136,7 +136,7 @@ async function call(path, opts = {}) {
   const mongod = await MongoMemoryServer.create();
   process.env.MONGO_URI = mongod.getUri("eventhub_phase13");
 
-  const jwt = require("jsonwebtoken");
+  const { sessionTokenFor } = require("./helpers/session-token");
   require("../server");
   await sleep(2000);
 
@@ -167,21 +167,16 @@ async function call(path, opts = {}) {
     mk("SuperAdmin", SA_EMAIL, { role: "admin" }),
   ]);
 
-  const tokenFor = (u) =>
-    jwt.sign(
-      { id: String(u._id), role: u.role || "user", email: u.email, purpose: "auth" },
-      process.env.JWT_SECRET,
-      { expiresIn: "1h" }
-    );
+  const tokenFor = (u) => sessionTokenFor(u);
 
   const ACTORS = {
-    USER_A: { user: userA, token: tokenFor(userA) },
-    USER_B: { user: userB, token: tokenFor(userB) },
-    ORGANIZER_A: { user: orgA, token: tokenFor(orgA) },
-    ORGANIZER_B: { user: orgB, token: tokenFor(orgB) },
-    ORG_MANAGER: { user: orgMgr, token: tokenFor(orgMgr) },
-    COMMUNITY_OWNER: { user: commOwner, token: tokenFor(commOwner) },
-    SUPER_ADMIN: { user: superAdmin, token: tokenFor(superAdmin) },
+    USER_A: { user: userA, token: await tokenFor(userA) },
+    USER_B: { user: userB, token: await tokenFor(userB) },
+    ORGANIZER_A: { user: orgA, token: await tokenFor(orgA) },
+    ORGANIZER_B: { user: orgB, token: await tokenFor(orgB) },
+    ORG_MANAGER: { user: orgMgr, token: await tokenFor(orgMgr) },
+    COMMUNITY_OWNER: { user: commOwner, token: await tokenFor(commOwner) },
+    SUPER_ADMIN: { user: superAdmin, token: await tokenFor(superAdmin) },
     ANON: { user: null, token: null },
   };
   const auth = (who) =>

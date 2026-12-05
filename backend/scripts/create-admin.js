@@ -10,7 +10,7 @@
 const mongoose = require("mongoose");
 require("dotenv").config();
 const User = require("../models/user.model");
-const bcrypt = require("bcryptjs");
+const { hashPassword } = require("../utils/password");
 
 (async () => {
   const email = (process.env.ADMIN_EMAIL || "").toLowerCase().trim();
@@ -49,7 +49,7 @@ const bcrypt = require("bcryptjs");
 
   const firstName = process.env.ADMIN_FIRST_NAME || "EventHub";
   const lastName = process.env.ADMIN_LAST_NAME || "Admin";
-  const passwordHash = await bcrypt.hash(password, 12);
+  const passwordHash = await hashPassword(password);
 
   await User.create({
     firstName,

@@ -29,7 +29,7 @@ if (process.env.NODE_ENV !== "development" || process.env.DEMO_MODE !== "1") {
 
 require("dotenv").config();
 const mongoose = require("mongoose");
-const bcrypt = require("bcryptjs");
+const { hashPassword } = require("../utils/password");
 const User = require("../models/user.model");
 const Event = require("../models/event.model");
 const Activity = require("../models/activity.model");
@@ -66,7 +66,7 @@ const bye = (code) => process.exit(code);
   /* ── demo organizer (idempotent) ── */
   let organizer = await User.findOne({ email: ORG_EMAIL });
   if (organizer) {
-    organizer.passwordHash = await bcrypt.hash(ORG_PASSWORD, 10); // keep the documented password working
+    organizer.passwordHash = await hashPassword(ORG_PASSWORD); // keep the documented password working
     organizer.emailVerified = true;
     organizer.suspendedAt = null;
     await organizer.save();
@@ -75,7 +75,7 @@ const bye = (code) => process.exit(code);
       firstName: "Demo",
       lastName: "Organizer",
       email: ORG_EMAIL,
-      passwordHash: await bcrypt.hash(ORG_PASSWORD, 10),
+      passwordHash: await hashPassword(ORG_PASSWORD),
       emailVerified: true,
       bio: "Demo fixture account — safe to delete",
     });

@@ -1,5 +1,5 @@
 const { validationResult } = require('express-validator');
-const bcrypt = require('bcryptjs');
+const { hashPassword, verifyPassword, burnVerificationTime } = require('../utils/password');
 const jwt = require('jsonwebtoken');
 const User = require('../models/user.model');
 const emailService = require('../services/email.service');
@@ -31,8 +31,7 @@ exports.signup = async (req, res) => {
     const existing = await User.findOne({ email });
     if (existing) return res.status(409).json({ message: 'Email already registered' });
 
-    const salt = await bcrypt.genSalt(10);
-    const passwordHash = await bcrypt.hash(password, salt);
+    const passwordHash = await hashPassword(password);
 
     // create email verification token
     const verifyToken = generateToken(18);
@@ -166,13 +165,23 @@ exports.login = async (req, res) => {
   try {
     const { email, password } = req.body;
     const user = await User.findOne({ email });
-    if (!user) return res.status(401).json({ message: 'Invalid credentials' });
+    if (!user) {
+      // Same work as a real check, so timing does not reveal registered e-mails.
+      await burnVerificationTime(password);
+      return res.status(401).json({ message: 'Invalid credentials' });
+    }
 
     // if password not set (oauth user) ask to login with provider or set password
     if (!user.passwordHash) return res.status(403).json({ message: 'No local password set. Login with OAuth provider or set password.' });
 
-    const match = await bcrypt.compare(password, user.passwordHash);
-    if (!match) return res.status(401).json({ message: 'Invalid credentials' });
+    const { valid, needsRehash } = await verifyPassword(user.passwordHash, password);
+    if (!valid) return res.status(401).json({ message: 'Invalid credentials' });
+
+    // Legacy bcrypt hash: the password is correct, so upgrade it in place.
+    if (needsRehash) {
+      user.passwordHash = await hashPassword(password);
+      await user.save();
+    }
 
     if (!user.emailVerified) {
       // optional: enforce email verification before allowing full login
@@ -349,8 +358,7 @@ exports.resetPassword = async (req, res) => {
     console.log("🔐 Token validation successful for:", user.email);
 
     // Hash new password
-    const salt = await bcrypt.genSalt(10);
-    user.passwordHash = await bcrypt.hash(newPassword, salt);
+    user.passwordHash = await hashPassword(newPassword);
     
     // Clear reset tokens
     user.passwordResetToken = undefined;

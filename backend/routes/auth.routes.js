@@ -4,6 +4,7 @@ const authCtrl = require('../controllers/auth.controller');
 const { requireAuth, optionalUser } = require('../middleware/auth.middleware');
 const { checkIpRestriction } = require('../middleware/ip-restriction.middleware');
 const { limiters } = require('../config/rate-limits');
+const { requireSameOrigin } = require('../utils/cookies');
 
 const router = express.Router();
 
@@ -34,6 +35,14 @@ router.post('/resend-verification', limiters.authPassword, [body('email').isEmai
 router.post('/password/forgot', limiters.authPassword, [body('email').isEmail().normalizeEmail()], authCtrl.requestPasswordReset);
 router.post('/password/verify-otp', limiters.authPassword, authCtrl.verifyResetOtp);
 router.post('/password/reset', limiters.authPassword, authCtrl.resetPassword);
+
+// Session lifecycle. `refresh` and `logout` authenticate with the HttpOnly
+// refresh cookie, so they are CSRF-guarded; the rest use the access token.
+router.post('/refresh', limiters.authRefresh, requireSameOrigin, authCtrl.refresh);
+router.post('/logout', limiters.authMe, requireSameOrigin, authCtrl.logout);
+router.post('/logout-all', limiters.authMe, requireAuth, authCtrl.logoutAll);
+router.get('/sessions', limiters.authMe, requireAuth, authCtrl.listSessions);
+router.delete('/sessions/:id', limiters.authMe, requireAuth, authCtrl.revokeSession);
 
 // Profile routes (protected) — generous per-user limit (120/min) for dashboard polling
 router.get('/me', limiters.authMe, requireAuth, authCtrl.getProfile);

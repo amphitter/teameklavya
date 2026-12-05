@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/utils/api";
+import { isSignedIn } from "@/utils/session";
 import { useSessionUser } from "@/components/shell/use-session-user";
 import type { ChatMessage } from "@/hooks/use-social";
 import { unwatchConversations, watchConversations } from "@/lib/messages/watch";
@@ -187,7 +188,7 @@ export function useInbox(view: "all" | "unread" | "archived"): UseInboxResult {
 
     /* No session → the inbox endpoint can only 401. Skip the request (and the
        disk read) entirely; the page renders its sign-in state. */
-    if (typeof window === "undefined" || !localStorage.getItem("token")) {
+    if (typeof window === "undefined" || !isSignedIn()) {
       setLoading(false);
       return;
     }

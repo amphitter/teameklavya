@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Camera, Heart, ImagePlus, Loader2, MessageCircle, Users, X } from "lucide-react";
 import { api } from "@/utils/api";
+import { isSignedIn } from "@/utils/session";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { compactCount } from "@/lib/social";
@@ -134,7 +135,7 @@ export function Memories({
   };
 
   const openComposer = () => {
-    const auth = typeof window !== "undefined" && localStorage.getItem("token");
+    const auth = isSignedIn();
     if (!auth) {
       router.push(`/login?returnUrl=${encodeURIComponent(`/events/${eventSlug}`)}`);
       return;

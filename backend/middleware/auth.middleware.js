@@ -1,5 +1,6 @@
-const jwt = require("jsonwebtoken");
 const User = require("../models/user.model");
+const { verifyAccessToken } = require("../utils/tokens");
+const { isSessionActive } = require("../services/session.service");
 const Event = require("../models/event.model");
 const eventPermissions = require("../services/event-permissions.service");
 const { ERROR_CODES } = require("../utils/app-error");
@@ -46,11 +47,18 @@ exports.requireAuth = async (req, res, next) => {
       return res.status(401).json(errBody(ERROR_CODES.AUTH_REQUIRED, "Authentication required"));
     }
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    // Only short-lived access tokens minted for a session are accepted here;
+    // OAuth exchange codes, refresh tokens and pre-session tokens are not.
+    const verified = verifyAccessToken(token);
+    if (!verified.ok) {
+      const message = verified.reason === "expired" ? "Session expired, please log in again" : "Invalid token";
+      return res.status(401).json(errBody(ERROR_CODES.AUTH_REQUIRED, message));
+    }
+    const decoded = verified.payload;
 
-    // Reject short-lived OAuth exchange codes being used as session tokens
-    if (decoded.purpose && decoded.purpose !== "auth") {
-      return res.status(401).json(errBody(ERROR_CODES.AUTH_REQUIRED, "Invalid token type"));
+    // Per-device revocation: the session the token was minted for must still be alive.
+    if (decoded.sid && !(await isSessionActive(decoded.sid))) {
+      return res.status(401).json(errBody(ERROR_CODES.AUTH_REQUIRED, "Session revoked, please log in again"));
     }
 
     // Moderation (Part 3, Phase 10 + Trust & Safety): suspended/banned accounts blocked server-side
@@ -115,8 +123,10 @@ exports.optionalUser = async (req, _res, next) => {
   try {
     const token = req.headers.authorization?.split(" ")[1];
     if (!token) return next();
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    if (decoded.purpose && decoded.purpose !== "auth") return next();
+    const verified = verifyAccessToken(token);
+    if (!verified.ok) return next();
+    const decoded = verified.payload;
+    if (decoded.sid && !(await isSessionActive(decoded.sid))) return next();
     req.user = decoded;
   } catch (_error) {
     // Invalid/expired token on a public route → continue anonymously

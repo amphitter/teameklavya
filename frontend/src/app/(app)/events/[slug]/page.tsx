@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/utils/api";
+import { SESSION_EVENT, ensureToken, isSignedIn } from "@/utils/session";
 import { trackFunnel } from "@/lib/funnel";
 import { getImageUrl } from "@/utils/image";
 import RegistrationForm, { type RegistrationField } from "@/components/RegistrationForm";
@@ -199,9 +200,16 @@ export default function EventDetailPage() {
 
   // Auth hydration — represent unresolved as loading, not false
   useEffect(() => {
-    const token = localStorage.getItem("token");
-    setIsAuthenticated(Boolean(token));
-    setAuthChecked(true);
+    // A reload starts with no access token (it is memory-only), so ask the
+    // refresh endpoint before deciding whether this visitor is signed in.
+    const sync = () => setIsAuthenticated(isSignedIn());
+    sync();
+    void ensureToken().finally(() => {
+      sync();
+      setAuthChecked(true);
+    });
+    window.addEventListener(SESSION_EVENT, sync);
+    return () => window.removeEventListener(SESSION_EVENT, sync);
   }, []);
 
   useEffect(() => {

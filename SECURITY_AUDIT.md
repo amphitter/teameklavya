@@ -11,12 +11,12 @@ needs a precondition or adds material risk · **Low** = hardening.
 
 | ID | Severity | Finding | Evidence | Fix |
 | --- | --- | --- | --- | --- |
-| SEC-01 | High | Access token is a 7-day JWT stored in `localStorage`; no refresh tokens, no rotation, no per-device revocation. XSS steals a week-long session. | `auth.controller.js:12-18`; 18 frontend files read `localStorage["token"]` | B3 |
-| SEC-02 | High | Passwords hashed with bcrypt (cost 10) rather than Argon2id. | `auth.controller.js:34`, `scripts/create-admin.js`, `admin.js` | B2 |
+| SEC-01 | High | Access token is a 7-day JWT stored in `localStorage`; no refresh tokens, no rotation, no per-device revocation. XSS steals a week-long session. | `auth.controller.js:12-18`; 18 frontend files read `localStorage["token"]` | **Fixed in B3** — 15-minute access token in memory, rotating HttpOnly refresh cookie, per-device sessions (see §4) |
+| SEC-02 | High | Passwords hashed with bcrypt (cost 10) rather than Argon2id. | `auth.controller.js:34`, `scripts/create-admin.js`, `admin.js` | **Fixed in B2** — Argon2id with transparent bcrypt upgrade (see §4) |
 | SEC-03 | High | No multi-factor authentication for administrators or organizers. | `user.model.js` has no MFA fields | B5 |
 | SEC-04 | High | Password-reset OTP (6 digits, 10 min) has no attempt limit, is stored and queried in clear text, and a successful reset leaves existing sessions valid. | `auth.controller.js:290-309`, `352-364` | B4 |
 | SEC-05 | High | Dependency advisories: backend 21 (3 critical, 15 high) incl. Mongoose `$nor` sanitisation bypass (NoSQL injection), `proxy-addr` IP spoofing, Engine.IO/ws DoS; frontend 14 (2 critical, 11 high) incl. Next.js image-optimizer DoS. | `npm audit` 2026-12-05 | **Fixed in B1** — backend 0 advisories; frontend 1 (`tar`, install-time only, see §5) |
-| SEC-06 | Medium | No CSRF defence. Not needed while auth is a Bearer header, but mandatory once cookies carry sessions. | — | B3 |
+| SEC-06 | Medium | No CSRF defence. Not needed while auth is a Bearer header, but mandatory once cookies carry sessions. | — | **Fixed in B3** — `SameSite` cookie + `requireSameOrigin` on the cookie-authenticated routes (see §4) |
 | SEC-07 | Medium | Rate limits are per IP only. Password spraying and credential stuffing from many addresses are not throttled per account. | `config/rate-limits.js` | B6 |
 | SEC-08 | Medium | Frontend sends no security headers (no CSP, HSTS, frame or referrer policy). | `frontend/next.config.ts` has no `headers()` | B7 |
 | SEC-09 | Medium | Google OAuth starts without a `state` parameter (login CSRF); the exchange code's audience is not checked. | `routes/google.routes.js:22`, `config/passport.js:40-44` | B7 |
@@ -48,7 +48,7 @@ needs a precondition or adds material risk · **Low** = hardening.
 
 | Asset | Threat | Current control | Residual risk |
 | --- | --- | --- | --- |
-| User sessions | XSS token theft | none beyond output encoding | high until SEC-01 is fixed |
+| User sessions | XSS token theft | access token is memory-only and lasts 15 minutes; the refresh token is an HttpOnly cookie that script cannot read; rotation, reuse detection, per-device revocation | low — script running in the page can still act as the user while it is open |
 | Admin accounts | credential stuffing, phishing | password policy, IP rate limit | high until MFA (SEC-03) |
 | Participant PII | IDOR on registrations, exports | `requireEventManager` | medium; needs regression tests |
 | Uploaded files | disguised malware, bombs | magic bytes, size, bomb guard | low; no AV scanning |
@@ -60,6 +60,9 @@ needs a precondition or adds material risk · **Low** = hardening.
 
 | ID | Fix | Verified by |
 | --- | --- | --- |
+| SEC-02 | `utils/password.js`: Argon2id (19 MiB, t=2, p=1) for every new hash; an existing bcrypt hash is verified and re-hashed on the next successful sign-in; an unknown e-mail burns comparable time. `admin.js`, `scripts/create-admin.js`, `scripts/seed-demo.js` use the same helper. | `tests/password-hash.selftest.js` (7 checks); `node --check` on every changed file |
+| SEC-01 | Backend: `utils/tokens.js`, `utils/cookies.js`, `models/session.model.js`, `models/usedCode.model.js`, `services/session.service.js`; `auth.middleware.js`, `socket-auth.middleware.js`, `auth.controller.js`, `auth.routes.js`, `google.routes.js` — short-lived access tokens bound to a session, rotating refresh tokens with reuse detection, `eh_refresh` HttpOnly cookie, `POST /auth/refresh`, `/logout`, `/logout-all`, `GET /auth/sessions`, `DELETE /auth/sessions/:id`, one-time OAuth code. Frontend: `utils/session.ts`, `utils/api-base.js`, `utils/api.js`, `lib/socket.ts` and the 18 token readers — no token in `localStorage`; 401 refresh-and-replay; socket handshake renews the token per attempt. | `tests/session-security.selftest.js` (19 checks, no database); `frontend/tests/session.test.js` (27 checks, no browser); `tsc --noEmit`; parse gate (225 files); `next build` |
+| SEC-06 | `requireSameOrigin` (`X-Requested-With` + allow-listed `Origin`) on `/auth/refresh` and `/auth/logout`; cookie `SameSite=Lax`, `HttpOnly`, `Secure` in production, path `/api/auth`. The frontend sends the header and `withCredentials` on every call. | `tests/session-security.selftest.js` (cookie attributes, origin/header matrix); `frontend/tests/session.test.js` (headers on every request) |
 | SEC-05 | Backend: `npm audit fix` plus nodemailer 7 → 10.6.3 and a `ws` override to 8.23.1. Frontend: Next 15.5.9 → 15.5.29, `ws` override, sharp 0.35.6, PostCSS override. | `npm audit` (0 / 1), static selftests, `tests/email-smtp.selftest.js`, `tsc`, parse gate, 96 frontend checks, `next build` 43/43, `npm ci` from the new lockfiles |
 
 ## 5. Accepted risks
@@ -75,3 +78,13 @@ needs a precondition or adds material risk · **Low** = hardening.
 The platform must not be declared production-ready until SEC-01 … SEC-05 and
 SEC-09 … SEC-11 are closed and verified. Status of each is tracked in
 `IMPLEMENTATION_PROGRESS.md`.
+
+Two conditions attach to the B3 session work:
+
+- `AUTH_ALLOW_LEGACY_TOKENS` exists only so an existing deployment can roll out
+  without signing everyone out. It **must be unset (or `false`) in production**
+  once the release has been live longer than the old 7-day token lifetime;
+  while it is on, pre-session tokens are still accepted.
+- The session endpoints have been verified against in-memory doubles, not
+  against MongoDB. A database-backed integration run belongs in CI before the
+  first production release (Stage G).

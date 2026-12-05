@@ -6,6 +6,7 @@ import Link from "next/link";
 import { toast } from "sonner";
 import { CalendarDays, LogOut, Pencil, Ticket } from "lucide-react";
 import { api } from "@/utils/api";
+import { clearSession, endSession } from "@/utils/session";
 import { compressFor } from "@/utils/compress-image";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -82,9 +83,7 @@ export default function ProfileView() {
         }
         const userFromCache = (meData as any)?.user || meData;
         if (!userFromCache?._id && !userFromCache?.id) {
-          localStorage.removeItem("token");
-          localStorage.removeItem("role");
-          localStorage.removeItem("user");
+          clearSession();
           router.replace("/login?returnUrl=%2Fuser%2Fprofile");
           return;
         }
@@ -190,9 +189,7 @@ export default function ProfileView() {
   };
 
   const handleLogout = () => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("role");
-    localStorage.removeItem("user");
+    void endSession();
     toast.success("Logged out");
     router.push("/");
     router.refresh();

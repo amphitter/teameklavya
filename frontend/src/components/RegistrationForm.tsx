@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, FileUp, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/utils/api";
+import { useSignedIn } from "@/utils/session";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -46,9 +47,10 @@ export default function RegistrationForm({
     profile?: { institution?: string; course?: string; year?: string };
   } | null>(null);
 
+  const signedIn = useSignedIn();
+
   useEffect(() => {
-    const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
-    if (!token) return;
+    if (!signedIn) return;
     // Use shared deduped session query (Priority 2) — avoids duplicate /auth/me
     (async () => {
       try {

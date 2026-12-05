@@ -7,6 +7,7 @@ import { jwtDecode } from "jwt-decode";
 import { Eye, EyeOff, Loader2, Lock, Mail, MailCheck } from "lucide-react";
 import { toast } from "sonner";
 import { api, API_ORIGIN } from "@/utils/api";
+import { isSignedIn, setSession } from "@/utils/session";
 import { AuthSplit, GRADIENT_BTN, FIELD_CLS } from "@/components/auth/auth-split";
 import { hasPlatformAdminAccess } from "@/lib/superAdmin";
 
@@ -54,8 +55,7 @@ function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
-    const token = localStorage.getItem("token");
-    if (token) {
+    if (isSignedIn()) {
       // Preserve existing session, but respect safe returnUrl
       router.replace(returnUrl);
     }
@@ -67,13 +67,11 @@ function LoginForm() {
     setError(null);
     try {
       const res = await api.post("/auth/login", form);
-      const { token, user } = res.data;
+      const { token, user, expiresIn } = res.data;
       if (!token) throw new Error("Token not received");
       const decoded: DecodedToken = jwtDecode(token);
       const role = (decoded.role || "user").toLowerCase();
-      localStorage.setItem("token", token);
-      localStorage.setItem("role", role);
-      if (user) localStorage.setItem("user", JSON.stringify(user));
+      setSession(token, user, role, expiresIn);
       toast.success(`Welcome back${user?.firstName ? `, ${user.firstName}` : ""}!`);
       const redirect =
         returnUrl !== "/user/profile"

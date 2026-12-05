@@ -27,6 +27,7 @@
 
 import { useEffect, useRef } from "react";
 import { API_ORIGIN, api } from "@/utils/api";
+import { getToken } from "@/utils/session";
 
 /** How much of the card must be visible, and for how long. */
 const MIN_RATIO = 0.5;
@@ -50,7 +51,7 @@ function flush(useUnloadSafe = false) {
 
   if (useUnloadSafe && typeof window !== "undefined" && typeof fetch === "function") {
     try {
-      const token = window.localStorage.getItem("token");
+      const token = getToken();
       fetch(`${API_ORIGIN}/api/posts/impressions`, {
         method: "POST",
         keepalive: true,

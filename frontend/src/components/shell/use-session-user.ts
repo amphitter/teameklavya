@@ -2,6 +2,13 @@
 
 import { useEffect, useState, useRef } from "react";
 import { api } from "@/utils/api";
+import {
+  SESSION_EVENT as SESSION_CHANGED,
+  ensureToken,
+  getToken,
+  isSessionResolved,
+  isSignedIn,
+} from "@/utils/session";
 import { queryCache, dedupedFetch, keyToString } from "@/lib/query";
 
 export interface SessionUser {
@@ -41,7 +48,7 @@ function normalizeUser(raw: unknown): SessionUser | null {
   } as SessionUser;
 }
 
-export const SESSION_EVENT = "eventhub:session-changed";
+export const SESSION_EVENT = SESSION_CHANGED;
 
 export function updateSessionUser(patch: Partial<SessionUser> | null | undefined) {
   if (typeof window === "undefined" || !patch) return;
@@ -73,7 +80,7 @@ let lastSyncTime = 0;
 const SYNC_THROTTLE_MS = 5 * 60 * 1000; // 5 min throttle for focus sync
 
 function syncCanonicalUser(force = false) {
-  const token = localStorage.getItem("token");
+  const token = getToken();
   if (!token) return Promise.resolve();
   // Throttle unless forced (e.g., profile missing)
   if (!force && Date.now() - lastSyncTime < SYNC_THROTTLE_MS) {
@@ -89,7 +96,7 @@ function syncCanonicalUser(force = false) {
       // Use dedupedFetch so multiple components mounting at once share one request
       const data = await dedupedFetch<{ user?: any }>(cacheKey, "/auth/me", { method: "GET" } as any);
       const fresh = (data as any)?.user || data;
-      if (!fresh || localStorage.getItem("token") !== token) return;
+      if (!fresh || getToken() !== token) return;
       lastSyncTime = Date.now();
       // Update cache
       queryCache.setData(cacheKey, data);
@@ -128,10 +135,10 @@ export function useSessionUser() {
   useEffect(() => {
     const syncFromStorage = () => {
       try {
-        const token = localStorage.getItem("token");
+        const signedIn = isSignedIn();
         const storedRole = localStorage.getItem("role");
         const raw = localStorage.getItem("user");
-        const nextRaw = token && raw ? raw : null;
+        const nextRaw = signedIn && raw ? raw : null;
         if (nextRaw !== lastRawRef.current) {
           lastRawRef.current = nextRaw;
           const stored = nextRaw ? normalizeUser(JSON.parse(nextRaw)) : null;
@@ -140,7 +147,7 @@ export function useSessionUser() {
             void syncCanonicalUser(true); // force when profile missing
           }
         }
-        const nextRole = token ? storedRole : null;
+        const nextRole = signedIn ? storedRole : null;
         if (nextRole !== lastRoleRef.current) {
           lastRoleRef.current = nextRole;
           setRole(nextRole);
@@ -151,8 +158,15 @@ export function useSessionUser() {
         setUser(null);
         setRole(null);
       } finally {
-        setReady(true);
+        // "Ready" means the session state is known — not merely that storage
+        // was read. On a cold load the refresh below settles it.
+        if (isSessionResolved()) setReady(true);
       }
+    };
+
+    const onSession = () => {
+      syncFromStorage();
+      setReady(true);
     };
 
     const onFocus = () => {
@@ -168,11 +182,22 @@ export function useSessionUser() {
     };
 
     syncFromStorage();
+    if (isSessionResolved()) {
+      setReady(true);
+    } else {
+      /* The access token lives in memory only, so a reload starts with none:
+         trade the HttpOnly refresh cookie for one before anyone is told the
+         session is known. A failure clears the stored profile. */
+      void ensureToken().finally(() => {
+        syncFromStorage();
+        setReady(true);
+      });
+    }
     window.addEventListener("focus", onFocus);
-    window.addEventListener(SESSION_EVENT, syncFromStorage);
+    window.addEventListener(SESSION_EVENT, onSession);
     return () => {
       window.removeEventListener("focus", onFocus);
-      window.removeEventListener(SESSION_EVENT, syncFromStorage);
+      window.removeEventListener(SESSION_EVENT, onSession);
     };
   }, []); // No pathname dependency — prevents refetch on every route change (Priority 2)
 

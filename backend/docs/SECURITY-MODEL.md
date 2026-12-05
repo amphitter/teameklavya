@@ -239,12 +239,24 @@ recorded so the decision is revisited rather than forgotten.
 
 ### Token handling
 
-Because there is no HttpOnly cookie, the token is readable by JavaScript, which
-makes **XSS the primary session-stealing risk** and raises the importance of
-§27 (frontend security) correspondingly. The mitigations are:
+The session is split in two. The **access token** (15 minutes, `ACCESS_TOKEN_TTL`)
+is a JWT the page keeps in memory only — never in `localStorage`, so it does not
+survive a reload and cannot be read by script that runs later. The **refresh
+token** (30 days, `REFRESH_TOKEN_TTL_DAYS`) is an opaque random value in an
+HttpOnly cookie scoped to `/api/auth`; the server stores only its SHA-256 hash
+and rotates it on every use. The mitigations are:
 
-- **Short expiry.** `JWT_EXPIRES_IN` bounds the window in which a stolen token
-  is useful.
+- **Short expiry.** `ACCESS_TOKEN_TTL` bounds the window in which a stolen
+  access token is useful; the long-lived credential is not readable by script.
+- **Rotation with reuse detection.** Presenting a refresh token that was
+  already rotated (outside the `REFRESH_ROTATION_GRACE_MS` race window) revokes
+  the whole token family and bumps `tokenVersion`, so a stolen refresh token
+  cannot outlive its first use.
+- **Per-device revocation.** Every access token names its session (`sid`);
+  `logout`, `logout-all` and `DELETE /auth/sessions/:id` end sessions on the
+  server, and both the HTTP and Socket.IO guards re-check the session.
+- **CSRF.** The cookie is `SameSite=Lax` by default, and the routes that accept
+  it require `X-Requested-With: XMLHttpRequest` plus an allow-listed `Origin`.
 - **Never in a URL.** Tokens travel in a header, never in a query string, where
   they would land in access logs, `Referer` headers and browser history.
 - **Never logged.** A login failure logs *that* it failed and why, never the

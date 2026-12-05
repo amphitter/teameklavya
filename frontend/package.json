@@ -7,7 +7,9 @@
     "check:syntax": "node scripts/parse-check.js",
     "prebuild": "node scripts/parse-check.js",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "test:session": "node tests/run-session-tests.js",
+    "test": "node tests/run-crop-tests.js && node tests/run-variant-tests.js && node tests/run-messages-store-tests.js && node tests/run-query-tests.js && node tests/run-session-tests.js"
   },
   "dependencies": {
     "@radix-ui/react-checkbox": "^1.3.3",

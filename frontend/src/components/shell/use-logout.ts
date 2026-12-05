@@ -20,14 +20,14 @@ import { toast } from "sonner";
 import { resetMessagesStore } from "@/lib/messages/store";
 import { clearMessagesCache } from "@/lib/messages/cache";
 import { resetSocket } from "@/lib/socket";
+import { endSession } from "@/utils/session";
 
 export function useLogout() {
   const router = useRouter();
 
   return useCallback(() => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("role");
-    localStorage.removeItem("user");
+    // Revokes the refresh token on the server, then clears the local session.
+    void endSession();
     resetMessagesStore();
     void clearMessagesCache();
     resetSocket();

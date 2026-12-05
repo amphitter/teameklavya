@@ -20,6 +20,7 @@ import { toast } from "sonner";
 import { Logo } from "@/components/logo";
 import { PageLoader } from "@/components/states";
 import { useSessionUser, updateSessionUser } from "@/components/shell/use-session-user";
+import { useSignedIn } from "@/utils/session";
 import { queryCache, dedupedFetch, keyToString, useQuery } from "@/lib/query";
 import { cn } from "@/lib/utils";
 
@@ -61,16 +62,6 @@ function persistRoleHints(role: string | undefined, isSuperAdmin: boolean) {
   }
 }
 
-/** Signed in? Read once per mount; the layout only needs the yes/no. */
-function readToken(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    return localStorage.getItem("token");
-  } catch {
-    return null;
-  }
-}
-
 /**
  * EventHub Organizer Dashboard shell.
  * Guards the whole /admin area client-side (UI behavior only —
@@ -83,7 +74,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const { user: sessionUser, ready: sessionReady } = useSessionUser();
   const [authState, setAuthState] = useState<"checking" | "ok" | "scoped">("checking");
   const [scopedEvent, setScopedEvent] = useState<any>(null);
-  const [hasToken] = useState(readToken);
+  /* Provisional while the first refresh of a page load is in flight; sessionReady
+     (below) is what says the answer is final. */
+  const hasToken = useSignedIn();
 
   // Use shared query for session — deduped across all components.
   // Not enabled for a visitor with no token: the request could only 401, and
@@ -104,6 +97,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     let active = true;
+    if (!sessionReady) return; // the refresh has not settled yet
     if (!hasToken) {
       router.replace("/login?returnUrl=" + encodeURIComponent(pathname));
       return;
@@ -215,7 +209,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     return () => {
       active = false;
     };
-  }, [pathname, router, hasToken, sessionKnown, sessionRole, sessionIsSuperAdmin, sessionLoading]);
+  }, [pathname, router, hasToken, sessionReady, sessionKnown, sessionRole, sessionIsSuperAdmin, sessionLoading]);
 
   if (authState === "checking" || !sessionReady) {
     return (

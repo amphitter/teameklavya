@@ -1,22 +1,17 @@
 const { validationResult } = require('express-validator');
 const { hashPassword, verifyPassword, burnVerificationTime } = require('../utils/password');
-const jwt = require('jsonwebtoken');
 const User = require('../models/user.model');
 const emailService = require('../services/email.service');
 const templates = require('../services/emailTemplates');
 const { generateToken, generateOTP } = require('../utils/crypto');
 const { frontendBaseUrl } = require('../utils/frontend-url');
 const { isSuperAdminUser } = require('../services/ownership.service');
+const sessionService = require('../services/session.service');
+const { accessTokenSeconds, verifyAccessToken } = require('../utils/tokens');
+const { setRefreshCookie, clearRefreshCookie, readRefreshCookie } = require('../utils/cookies');
 
 const OTP_TTL_MINUTES = Number(process.env.OTP_TTL_MINUTES || 10);
 
-function signJwt(user) {
-  return jwt.sign(
-    { id: user._id, role: user.role, email: user.email, purpose: 'auth', tokenVersion: user.tokenVersion || 0 },
-    process.env.JWT_SECRET,
-    { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
-  );
-}
 
 exports.signup = async (req, res) => {
   // expected: firstName,lastName,email,password,confirmPassword,acceptTerms(boolean)
@@ -213,7 +208,8 @@ exports.login = async (req, res) => {
       }
     }
 
-    const token = signJwt(user);
+    const { accessToken: token, refreshToken } = await sessionService.issueSession(user, requestMeta(req));
+    setRefreshCookie(res, refreshToken);
     /* `_id` is the canonical key — /auth/me and every other endpoint return
        it, and the frontend compares against it to decide ownership (sent vs
        received messages, post authorship, follow state). Returning only `id`
@@ -222,6 +218,7 @@ exports.login = async (req, res) => {
        `id` is kept for any existing client that already depends on it. */
     return res.json({
       token,
+      expiresIn: accessTokenSeconds(),
       user: {
         _id: user._id,
         id: user._id,
@@ -377,6 +374,121 @@ exports.resetPassword = async (req, res) => {
   } catch (err) {
     console.error("❌ Reset password error:", err);
     return res.status(500).json({ message: 'Server error during password reset' });
+  }
+};
+
+/** What a session records about the device it was started on. */
+function requestMeta(req) {
+  return { userAgent: req.headers?.['user-agent'] || '', ip: req.ip || req.socket?.remoteAddress || '' };
+}
+
+/**
+ * POST /auth/refresh — rotate the refresh cookie for a new access token.
+ * The cookie is the only credential here; requireSameOrigin protects the route.
+ */
+exports.refresh = async (req, res) => {
+  const presented = readRefreshCookie(req);
+  try {
+    const { accessToken, refreshToken } = await sessionService.rotateSession(presented, requestMeta(req));
+    setRefreshCookie(res, refreshToken);
+    return res.json({ success: true, token: accessToken, expiresIn: accessTokenSeconds() });
+  } catch (err) {
+    if (err instanceof sessionService.SessionError && err.code === 'REFRESH_SUPERSEDED') {
+      // Two tabs refreshed at once and this request carried the token the other
+      // one had just rotated. The cookie jar already holds its successor, so it
+      // must NOT be cleared here — that would log both tabs out.
+      const resumed = await sessionService.resumeSupersededSession(presented);
+      if (resumed) {
+        return res.json({ success: true, token: resumed.accessToken, expiresIn: accessTokenSeconds(), resumed: true });
+      }
+      return res.status(409).json({
+        success: false,
+        code: 'REFRESH_SUPERSEDED',
+        message: 'This refresh token was just rotated; retry with the newer one',
+      });
+    }
+    clearRefreshCookie(res);
+    if (err instanceof sessionService.SessionError) {
+      if (err.code === 'REFRESH_TOKEN_REUSE') {
+        console.warn('[auth] refresh token reuse detected — session family revoked');
+      }
+      return res.status(401).json({ success: false, code: err.code, message: err.message });
+    }
+    console.error('Refresh error:', err);
+    return res.status(500).json({ success: false, message: 'Server error' });
+  }
+};
+
+/** POST /auth/logout — end this device's session. Works with an expired access token. */
+exports.logout = async (req, res) => {
+  try {
+    const cookieToken = readRefreshCookie(req);
+    let revoked = false;
+    if (cookieToken) {
+      revoked = await sessionService.revokeByRefreshToken(cookieToken, 'logout');
+    } else {
+      // No cookie (API client, or it expired): fall back to the access token's session.
+      const bearer = req.headers.authorization?.split(' ')[1];
+      const verified = verifyAccessToken(bearer);
+      if (verified.ok && verified.payload.sid) {
+        revoked = await sessionService.revokeById(verified.payload.id, verified.payload.sid, 'logout');
+      }
+    }
+    clearRefreshCookie(res);
+    return res.json({ success: true, revoked });
+  } catch (err) {
+    clearRefreshCookie(res);
+    console.error('Logout error:', err);
+    return res.status(500).json({ success: false, message: 'Server error' });
+  }
+};
+
+/** POST /auth/logout-all — end every session of this account. */
+exports.logoutAll = async (req, res) => {
+  try {
+    const count = await sessionService.revokeAllForUser(req.user.id, 'logout_all');
+    // Also invalidates access tokens that were minted before this call.
+    await User.updateOne({ _id: req.user.id }, { $inc: { tokenVersion: 1 } });
+    clearRefreshCookie(res);
+    return res.json({ success: true, revoked: count });
+  } catch (err) {
+    console.error('Logout-all error:', err);
+    return res.status(500).json({ success: false, message: 'Server error' });
+  }
+};
+
+/** GET /auth/sessions — the devices currently signed in. */
+exports.listSessions = async (req, res) => {
+  try {
+    const sessions = await sessionService.listSessions(req.user.id);
+    return res.json({
+      success: true,
+      sessions: sessions.map((s) => ({
+        id: String(s._id),
+        userAgent: s.userAgent,
+        ip: s.ip,
+        createdAt: s.createdAt,
+        lastUsedAt: s.lastUsedAt,
+        expiresAt: s.expiresAt,
+        current: String(s._id) === String(req.user.sid),
+      })),
+    });
+  } catch (err) {
+    console.error('List sessions error:', err);
+    return res.status(500).json({ success: false, message: 'Server error' });
+  }
+};
+
+/** DELETE /auth/sessions/:id — sign a specific device out. */
+exports.revokeSession = async (req, res) => {
+  try {
+    const revoked = await sessionService.revokeById(req.user.id, req.params.id, 'revoked_by_user');
+    if (!revoked) return res.status(404).json({ success: false, message: 'Session not found' });
+    if (String(req.params.id) === String(req.user.sid)) clearRefreshCookie(res);
+    return res.json({ success: true, revoked: true });
+  } catch (err) {
+    console.error('Revoke session error:', err);
+    return res.status(500).json({ success: false, message: 'Server error' });
   }
 };
 

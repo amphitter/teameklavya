@@ -31,8 +31,8 @@ backend test files, 8 frontend test files, 0 CI workflows; `npm audit` backend
 | ID | Task | Status | Notes |
 | --- | --- | --- | --- |
 | B1 | Dependency advisories | DONE | backend 21 → 0; frontend 14 → 1 (`tar`, install-time, accepted). nodemailer 10.6.3, ws 8.23.1, Next 15.5.29, sharp 0.35.6. New `tests/email-smtp.selftest.js` (4 checks) proves the SMTP path and recipient-injection fix |
-| B2 | Argon2id | NOT STARTED | |
-| B3 | Sessions, refresh rotation, cookies, CSRF | NOT STARTED | |
+| B2 | Argon2id | DONE | `utils/password.js` (Argon2id 19 MiB / t=2 / p=1; bcrypt verified and re-hashed on sign-in; unknown e-mail burns time). `tests/password-hash.selftest.js` 7/0. Commit `007ea98` |
+| B3 | Sessions, refresh rotation, cookies, CSRF | DONE | Backend session service + routes; frontend migrated off `localStorage["token"]`. `tests/session-security.selftest.js` 19/0, `frontend/tests/session.test.js` 27/0, `tsc` 0, parse gate 225, `next build` OK. **Not verified:** database-backed integration and a real HTTP/browser run (sandbox limits) |
 | B4 | OTP / reset / verification hardening | NOT STARTED | |
 | B5 | MFA | NOT STARTED | |
 | B6 | Account throttling, sign-in alerts | NOT STARTED | |
@@ -91,6 +91,47 @@ backend test files, 8 frontend test files, 0 CI workflows; `npm audit` backend
 - Cookie-based sessions are viable because the frontend and API share the
   registrable domain `aynam.in` (same-site), and on localhost in development.
 
+### B3 — what changed (sessions)
+
+Backend (all `node --check` clean):
+
+- `utils/tokens.js` — access tokens (default `15m`, issuer `eventhub`, audience
+  `eventhub-web`, `purpose=auth`, `typ=access`, `sid`, `tokenVersion`); opaque
+  32-byte refresh tokens stored only as SHA-256.
+- `utils/cookies.js` — `eh_refresh` cookie (HttpOnly, Secure in production,
+  SameSite=Lax, path `/api/auth`), parser, `requireSameOrigin` CSRF guard.
+- `models/session.model.js`, `models/usedCode.model.js`,
+  `services/session.service.js` — issue / rotate / resume / revoke / list,
+  per-session activity check, one-time-code burn.
+- `auth.middleware.js`, `socket-auth.middleware.js` — `verifyAccessToken` plus
+  `isSessionActive`; no ad-hoc `jwt.verify`.
+- `auth.controller.js`, `auth.routes.js`, `google.routes.js` — `POST /refresh`,
+  `POST /logout`, `POST /logout-all`, `GET /sessions`, `DELETE /sessions/:id`;
+  the OAuth exchange burns its code and issues a session.
+- `config/rate-limits.js` — `AUTH_REFRESH`: 30/min keyed by the refresh token
+  (so one campus NAT cannot exhaust it); cookie-less callers fall through to the
+  global `/api` bucket.
+
+Frontend:
+
+- `utils/api-base.js`, `utils/session.ts`, `utils/api.js` — token in memory,
+  cookie refresh on load and on 401 (shared in-flight, single replay), CSRF
+  header and `withCredentials` on every call, `same-origin` API mode.
+- `lib/socket.ts` — the handshake token is supplied by a function, so it is
+  renewed before the first connect and every reconnect (the old
+  `reconnect_attempt` listener was on the Socket and never fired); a rejected
+  handshake forces one rotation, then reconnects or discards the singleton.
+- 18 files that read `localStorage["token"]` now use the session module;
+  `user`/`role` stay in storage as display hints only.
+- A transient failure (offline, 5xx, 429) never signs the user out; only an
+  explicit refusal does. Two tabs refreshing at once no longer log each other
+  out (server resumes the successor session; client retries once on `409`).
+
+Environment: `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_TTL_DAYS`,
+`REFRESH_ROTATION_GRACE_MS`, `COOKIE_SAMESITE`, `AUTH_ALLOW_LEGACY_TOKENS`
+(documented in `backend/.env.example`); `NEXT_PUBLIC_API_URL=same-origin` +
+`BACKEND_PROXY_URL` in `frontend/.env.example`.
+
 ## Next step
 
-Start **B2** (Argon2id), then B3 → B4 → B5 → B6 → B7 → B8 → B9.
+Start **B4** (OTP / reset / verification hardening), then B5 → B6 → B7 → B8 → B9.

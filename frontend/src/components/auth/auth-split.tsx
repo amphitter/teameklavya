@@ -21,7 +21,9 @@ export function AuthSplit({
   children,
 }: {
   mode: "login" | "signup";
-  onGoogle: () => void;
+  /** Omitted when the step on screen has nothing to do with Google (the
+   *  second-factor prompt), so the button is not offered where it cannot work. */
+  onGoogle?: () => void;
   children: React.ReactNode;
 }) {
   const isLogin = mode === "login";
@@ -82,9 +84,11 @@ export function AuthSplit({
             <div className="relative z-10 rounded-[16px] border border-[#1f1f23] bg-[#121214] p-6 shadow-[0_10px_40px_rgba(0,0,0,0.3)] sm:p-8">
               {/* Mobile choice */}
               <div className={cn("space-y-3 lg:hidden", revealed && "hidden")}>
-                <button type="button" className={SOCIAL_BTN} onClick={onGoogle}>
-                  <GoogleMark /> {googleLabel}
-                </button>
+                {onGoogle && (
+                  <button type="button" className={SOCIAL_BTN} onClick={onGoogle}>
+                    <GoogleMark /> {googleLabel}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="flex h-11 w-full items-center justify-center gap-2.5 rounded-[10px] bg-[#3b82f6] text-[13px] font-medium text-white hover:bg-[#2563eb] active:scale-[0.99]"
@@ -107,17 +111,21 @@ export function AuthSplit({
                 </button>
                 {children}
 
-                <div className="relative my-6 text-center">
-                  <div className="absolute inset-0 flex items-center">
-                    <div className="w-full border-t border-[#1f1f23]" />
-                  </div>
-                  <span className="relative bg-[#121214] px-3 text-[11px] font-medium tracking-wide text-[#71717a]">
-                    or continue with
-                  </span>
-                </div>
-                <button type="button" className={SOCIAL_BTN} onClick={onGoogle}>
-                  <GoogleMark /> {googleLabel}
-                </button>
+                {onGoogle && (
+                  <>
+                    <div className="relative my-6 text-center">
+                      <div className="absolute inset-0 flex items-center">
+                        <div className="w-full border-t border-[#1f1f23]" />
+                      </div>
+                      <span className="relative bg-[#121214] px-3 text-[11px] font-medium tracking-wide text-[#71717a]">
+                        or continue with
+                      </span>
+                    </div>
+                    <button type="button" className={SOCIAL_BTN} onClick={onGoogle}>
+                      <GoogleMark /> {googleLabel}
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           </div>

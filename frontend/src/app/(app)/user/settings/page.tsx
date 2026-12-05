@@ -40,6 +40,7 @@ import { useTheme } from "@/context/ThemeContext";
 import { useLogout } from "@/components/shell/use-logout";
 import { useSessionUser, updateSessionUser } from "@/components/shell/use-session-user";
 import { EditProfileSheet } from "@/components/profile/edit-profile-sheet";
+import { TwoFactorSection } from "@/components/settings/two-factor-section";
 import { UserAvatar } from "@/components/user-avatar";
 
 type Visibility = "public" | "followers" | "private";
@@ -419,6 +420,9 @@ export default function SettingsPage() {
           Muting hides the notification — the message, mention or follow still happened.
         </p>
       </Section>
+
+      {/* ── Security ─────────────────────────────────────────────── */}
+      <TwoFactorSection />
 
       {/* ── Account ──────────────────────────────────────────────── */}
       <Section icon={Lock} title="Account" description="Details tied to how you sign in.">

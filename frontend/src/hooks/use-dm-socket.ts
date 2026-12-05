@@ -22,6 +22,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getSocket } from "@/lib/socket";
+import { isSignedIn } from "@/utils/session";
 import { replayInboxWatches, unwatchThread, watchThread } from "@/lib/messages/watch";
 import { inbox, presence, threads, unread, type ConversationRow } from "@/lib/messages/store";
 import type { ChatMessage } from "@/hooks/use-social";
@@ -246,7 +247,7 @@ export function useDmSocket(): { connection: DmConnection } {
        nothing to subscribe to. The header badge mounts this hook on every page,
        so without this guard every guest opened a websocket the server can only
        reject (and the client then retried). */
-    if (typeof window === "undefined" || !localStorage.getItem("token")) return;
+    if (typeof window === "undefined" || !isSignedIn()) return;
 
     mounted.current = true;
     listenerCount.n += 1;

@@ -1,0 +1,212 @@
+# EventHub — Implementation Progress
+
+Working log for the upgrade programme defined in `IMPLEMENTATION_ROADMAP.md`.
+Update after every stage: what changed, what was verified, what is next.
+Status vocabulary: `DONE`, `IN PROGRESS`, `BLOCKED`, `NOT STARTED`.
+
+## Environment constraints (read before resuming)
+
+- Sandbox: Node 22, no MongoDB binary (`mongodb-memory-server` cannot download
+  one), no browser, no Redis, no third-party credentials.
+- Therefore: database-backed suites (`*.e2e.js`, most `*.selftest.js`) and
+  browser checks **cannot run here**. New logic is written as pure modules with
+  a no-database selftest so it can be verified; integration coverage is added
+  for CI.
+- Branch: `arena/089ae831-teameklavya` (from `main` `8792ef0`). Commit and push
+  only to this branch.
+
+## Stage A — Discovery and audit
+
+| ID | Task | Status | Notes |
+| --- | --- | --- | --- |
+| A1 | Audit documents | DONE | `PROJECT_AUDIT.md`, `ARCHITECTURE.md`, `FEATURE_STATUS.md`, `SECURITY_AUDIT.md`, `DEPLOYMENT_READINESS.md` |
+| A2 | Roadmap and progress log | DONE | `IMPLEMENTATION_ROADMAP.md`, this file |
+
+Verified during the audit: 305 endpoints, 68 pages, 47 models, 38 services, 56
+backend test files, 8 frontend test files, 0 CI workflows; `npm audit` backend
+21 (3 critical) / frontend 14 (2 critical).
+
+## Stage B — Critical security
+
+| ID | Task | Status | Notes |
+| --- | --- | --- | --- |
+| B1 | Dependency advisories | DONE | backend 21 → 0; frontend 14 → 1 (`tar`, install-time, accepted). nodemailer 10.6.3, ws 8.23.1, Next 15.5.29, sharp 0.35.6. New `tests/email-smtp.selftest.js` (4 checks) proves the SMTP path and recipient-injection fix |
+| B2 | Argon2id | DONE | `utils/password.js` (Argon2id 19 MiB / t=2 / p=1; bcrypt verified and re-hashed on sign-in; unknown e-mail burns time). `tests/password-hash.selftest.js` 7/0. Commit `007ea98` |
+| B3 | Sessions, refresh rotation, cookies, CSRF | DONE | Backend session service + routes; frontend migrated off `localStorage["token"]`. `tests/session-security.selftest.js` 19/0, `frontend/tests/session.test.js` 27/0, `tsc` 0, parse gate 225, `next build` OK. **Not verified:** database-backed integration and a real HTTP/browser run (sandbox limits) |
+| B4 | OTP / reset / verification hardening | DONE | Codes, reset tokens and verification tokens stored as keyed digests; 5 guesses per code (atomic); 60 s resend cooldown; generic answers; single-use reset token; a reset revokes every session and notifies the owner. `tests/account-recovery.selftest.js` 20/0, `tests/auth-recovery-flow.selftest.js` 17/0 (real routes, in-memory doubles). **Not verified:** against MongoDB |
+| B5 | MFA (TOTP) | DONE | RFC 6238 second factor: sealed secret, single-use codes, 10 recovery codes, five-guess sign-in challenge, enrolment ends other sessions, privileged-access gate (admin API, moderation, event management, registration export, live controls over HTTP and Socket.IO), Google sign-in cannot bypass it, admin reset + CLI break-glass. Opt-in until `MFA_REQUIRE_PRIVILEGED=1`. `tests/mfa.selftest.js` 33/0, `tests/mfa-flow.selftest.js` 29/0. Frontend: settings section, login code step, OAuth callback. **Not verified:** against MongoDB, or in a browser |
+| B6 | Account throttling, sign-in alerts | DONE | Sign-in counted per account (hash of the address; 8 failures / 15 min; a success clears it; identical answer for an unknown address) and reset codes capped per account (5/hour). New-device e-mail alert with a 3/hour budget; only the network of an address is stored. `tests/login-security.selftest.js` 17/0, `tests/login-security-flow.selftest.js` 14/0. **Not verified:** against MongoDB or Redis, or in a browser |
+| B7 | Headers, OAuth state, rate-limit switch, EXIF, IPv6 key | NOT STARTED | |
+| B8 | CI pipeline | NOT STARTED | |
+| B9 | Authorization regression tests | NOT STARTED | |
+
+## Stage C — UI/UX
+
+| ID | Task | Status |
+| --- | --- | --- |
+| C1–C6 | Design system, states, command bar, home, studio, admin | NOT STARTED |
+
+## Stage D — Existing feature quality
+
+| ID | Task | Status |
+| --- | --- | --- |
+| D1–D4 | Failing selftests, SEO, search, PWA | NOT STARTED |
+
+## Stage E — New product features
+
+| ID | Task | Status |
+| --- | --- | --- |
+| E1–E9 | Registration, lifecycle, tickets, certificates, templates, social, live, AI, payments | NOT STARTED |
+
+## Stage F — Performance and reliability
+
+| ID | Task | Status |
+| --- | --- | --- |
+| F1–F5 | Indexes, job queue, Redis adapter, observability, caching | NOT STARTED |
+
+## Stage G — Testing
+
+| ID | Task | Status |
+| --- | --- | --- |
+| G1–G5 | Backend, frontend, end-to-end, load, accessibility | NOT STARTED |
+
+## Stage H — Deployment
+
+| ID | Task | Status |
+| --- | --- | --- |
+| H1–H5 | Staging, production config, migrations, backups, release | NOT STARTED |
+
+## Stage I — Final verification
+
+| ID | Task | Status |
+| --- | --- | --- |
+| I1–I2 | Documentation set, readiness report | NOT STARTED |
+
+## Decisions taken
+
+- Keep MongoDB, Next.js + Tailwind + Radix, and the current hosting. The
+  brief's PostgreSQL references do not apply to this codebase.
+- New domain logic goes into pure modules with no-database selftests, so it can
+  be verified in this environment.
+- Cookie-based sessions are viable because the frontend and API share the
+  registrable domain `aynam.in` (same-site), and on localhost in development.
+
+### B3 — what changed (sessions)
+
+Backend (all `node --check` clean):
+
+- `utils/tokens.js` — access tokens (default `15m`, issuer `eventhub`, audience
+  `eventhub-web`, `purpose=auth`, `typ=access`, `sid`, `tokenVersion`); opaque
+  32-byte refresh tokens stored only as SHA-256.
+- `utils/cookies.js` — `eh_refresh` cookie (HttpOnly, Secure in production,
+  SameSite=Lax, path `/api/auth`), parser, `requireSameOrigin` CSRF guard.
+- `models/session.model.js`, `models/usedCode.model.js`,
+  `services/session.service.js` — issue / rotate / resume / revoke / list,
+  per-session activity check, one-time-code burn.
+- `auth.middleware.js`, `socket-auth.middleware.js` — `verifyAccessToken` plus
+  `isSessionActive`; no ad-hoc `jwt.verify`.
+- `auth.controller.js`, `auth.routes.js`, `google.routes.js` — `POST /refresh`,
+  `POST /logout`, `POST /logout-all`, `GET /sessions`, `DELETE /sessions/:id`;
+  the OAuth exchange burns its code and issues a session.
+- `config/rate-limits.js` — `AUTH_REFRESH`: 30/min keyed by the refresh token
+  (so one campus NAT cannot exhaust it); cookie-less callers fall through to the
+  global `/api` bucket.
+
+Frontend:
+
+- `utils/api-base.js`, `utils/session.ts`, `utils/api.js` — token in memory,
+  cookie refresh on load and on 401 (shared in-flight, single replay), CSRF
+  header and `withCredentials` on every call, `same-origin` API mode.
+- `lib/socket.ts` — the handshake token is supplied by a function, so it is
+  renewed before the first connect and every reconnect (the old
+  `reconnect_attempt` listener was on the Socket and never fired); a rejected
+  handshake forces one rotation, then reconnects or discards the singleton.
+- 18 files that read `localStorage["token"]` now use the session module;
+  `user`/`role` stay in storage as display hints only.
+- A transient failure (offline, 5xx, 429) never signs the user out; only an
+  explicit refusal does. Two tabs refreshing at once no longer log each other
+  out (server resumes the successor session; client retries once on `409`).
+
+Environment: `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_TTL_DAYS`,
+`REFRESH_ROTATION_GRACE_MS`, `COOKIE_SAMESITE`, `AUTH_ALLOW_LEGACY_TOKENS`
+(documented in `backend/.env.example`); `NEXT_PUBLIC_API_URL=same-origin` +
+`BACKEND_PROXY_URL` in `frontend/.env.example`.
+
+### B4 — what changed (account recovery)
+
+- `utils/secret-hash.js` — HMAC-SHA256 digests (`d1:` prefix) for short-lived
+  secrets, constant-time comparison, and a fallback that still accepts a value
+  written in the clear by the previous release.
+- `services/account-recovery.service.js` — the policy as pure functions: issue,
+  evaluate, burn, cooldown, single-use reset token, verification token.
+- `controllers/auth.controller.js` — every flow goes through the policy; the
+  guess counter is an atomic `$inc` whose returned value decides the verdict;
+  the reset token is spent before the password is hashed; a completed reset
+  bumps `tokenVersion`, calls `revokeAllForUser(…, 'password_reset')` and sends
+  a "password was changed" e-mail; no address, token or password length is
+  logged.
+- `routes/auth.routes.js` — the reset inputs are validated (six numeric digits;
+  the same password rule as signup, now stated explicitly including the symbol
+  express-validator has always required). The signup and reset forms show that
+  symbol in their checklists; they did not before.
+- `models/user.model.js` — `resetOtpAttempts`, `resetOtpIssuedAt`;
+  `scripts/retention-sweeper.js` clears them with an expired code.
+- Environment: `OTP_MAX_ATTEMPTS`, `OTP_RESEND_COOLDOWN_SECONDS`,
+  `RESET_TOKEN_TTL_MINUTES`, `EMAIL_VERIFY_TTL_HOURS`, `AUTH_TOKEN_SECRET`
+  (all optional; documented in `backend/.env.example`).
+
+Residual: the verification link is a `GET` whose token is in the query string,
+as before. It is single-use, lives 24 hours, and the backend logs `req.path`
+without the query string.
+
+### B5 — what changed (multi-factor authentication)
+
+- `utils/totp.js` — TOTP/HOTP and base32, written against the RFC's test
+  vectors rather than pulled in as a dependency. `utils/secret-box.js` seals
+  the shared secret with AES-256-GCM under `MFA_ENCRYPTION_KEY`
+  (`AUTH_TOKEN_SECRET`, then `JWT_SECRET`, as fallbacks).
+- `services/mfa.service.js` — enrolment (pending until a code proves it),
+  verification with single-use steps, recovery codes as keyed digests,
+  disable, and the sign-in challenge. `models/mfaChallenge.model.js` is a row
+  rather than a token: a JWT could not be counted or revoked.
+- `services/privileged-access.service.js` — one rule, shared by every caller:
+  an account with MFA acts only from a session that answered the second
+  factor; with `MFA_REQUIRE_PRIVILEGED=1` a privileged account must enrol.
+  `session.mfaVerifiedAt` is the authority; the `amr` claim in the access
+  token is informational and survives rotation.
+- The gate is mounted on the admin API, the moderation actions, event
+  deletion, `requireEventManager` (so every event-management route, including
+  the registration export) and every organizer control in the realtime engine.
+- `controllers/auth.controller.js` — `login` returns a challenge instead of a
+  session for an enrolled account; `/auth/mfa/{login,status,setup,verify,
+  disable,backup-codes}`. `routes/google.routes.js` does the same for Google.
+- Break-glass: `POST /api/admin/users/:id/mfa-reset` (audited, ends that
+  account's sessions, e-mails the owner) and `scripts/reset-mfa.js` for the
+  case where the only admin is the locked-out one.
+- Frontend: a two-factor section in Settings (QR, manual key, recovery codes
+  shown once, regenerate, turn off), a code step on the login screen, the
+  OAuth callback handing its challenge to that step, and `api.js` ending a
+  session that is refused a privileged action for want of the second factor.
+
+### B6 — what changed (per-account throttling, sign-in alerts)
+
+- `services/account-throttle.service.js` — counts by account, not by address,
+  on the same sliding window as the HTTP limiters. The key is a SHA-256 of
+  the address. It is counted before the password is verified (a throttled
+  account costs no Argon2 time) and for addresses that do not exist (so the
+  refusal is not an enumeration oracle). A correct password clears the count.
+- `services/signin-alert.service.js` + `models/knownDevice.model.js` — the
+  first time a browser signs in to an account, the owner is e-mailed the
+  device, the address and the time. A session row was not enough to decide
+  "have we seen this device?": sessions expire after 30 days and `logout-all`
+  leaves nothing to compare against. Three alerts an hour per account at most.
+- `services/emailTemplates.js` — `newSignIn`. The login screen counts down the
+  server's `Retry-After` instead of inviting another attempt.
+- Environment: `LOGIN_ACCOUNT_MAX_FAILURES`, `LOGIN_ACCOUNT_WINDOW_MINUTES`,
+  `RESET_ACCOUNT_MAX_REQUESTS`, `RESET_ACCOUNT_WINDOW_MINUTES`,
+  `SIGNIN_ALERT_MAX_PER_HOUR`, `SIGNIN_ALERT_ON_NEW_IP`.
+
+## Next step
+
+Start **B7** (security headers, OAuth state, the production rate-limit guard,
+EXIF stripping, IPv6 key handling), then B8 → B9.

@@ -1,7 +1,13 @@
+const crypto = require('crypto');
 const express = require('express');
 const passport = require('passport');
 const router = express.Router();
 const jwt = require('jsonwebtoken');
+const sessionService = require('../services/session.service');
+const mfaService = require('../services/mfa.service');
+const signinAlert = require('../services/signin-alert.service');
+const { ISSUER, AUDIENCE, accessTokenSeconds } = require('../utils/tokens');
+const { setRefreshCookie } = require('../utils/cookies');
 const User = require('../models/user.model');
 const { isSuperAdminUser } = require('../services/ownership.service');
 const { frontendBaseUrl } = require('../utils/frontend-url');
@@ -32,9 +38,9 @@ router.get('/google/callback',
   passport.authenticate('google', { failureRedirect: '/api/auth/google/fail', session: false }),
   (req, res) => {
     const code = jwt.sign(
-      { purpose: 'oauth_code', id: req.user._id, role: req.user.role },
+      { purpose: 'oauth_code', id: req.user._id, role: req.user.role, jti: crypto.randomUUID() },
       process.env.JWT_SECRET,
-      { expiresIn: '2m' }
+      { expiresIn: '2m', issuer: ISSUER, audience: AUDIENCE }
     );
     const redirectUrl = `${frontendBaseUrl()}/oauth-callback?code=${code}`;
     res.redirect(redirectUrl);
@@ -49,9 +55,13 @@ router.post('/google/exchange', async (req, res) => {
       return res.status(400).json({ success: false, message: 'code is required' });
     }
 
-    const decoded = jwt.verify(code, process.env.JWT_SECRET);
-    if (decoded.purpose !== 'oauth_code') {
+    const decoded = jwt.verify(code, process.env.JWT_SECRET, { issuer: ISSUER, audience: AUDIENCE });
+    if (decoded.purpose !== 'oauth_code' || !decoded.jti) {
       return res.status(400).json({ success: false, message: 'Invalid code' });
+    }
+    // One-time use: a code that reaches this line twice is a replay.
+    if (!(await sessionService.consumeOneTimeCode(decoded.jti, 2 * 60 * 1000 + 10_000, 'oauth_code'))) {
+      return res.status(400).json({ success: false, message: 'Login code has already been used' });
     }
 
     const user = await User.findById(decoded.id);
@@ -70,15 +80,37 @@ router.post('/google/exchange', async (req, res) => {
       });
     }
 
-    const token = jwt.sign(
-      { id: user._id, role: user.role, purpose: 'auth' },
-      process.env.JWT_SECRET,
-      { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
-    );
+    // Google proves the first factor; it says nothing about the second. An
+    // account with MFA gets a challenge here exactly as it would after a
+    // password — otherwise "sign in with Google" would be a way around MFA.
+    if (user.mfa && user.mfa.enabled) {
+      const challenge = await mfaService.createChallenge(user, {
+        userAgent: req.headers['user-agent'] || '',
+        ip: req.ip || req.socket?.remoteAddress || '',
+      });
+      return res.json({
+        success: true,
+        mfaRequired: true,
+        challengeToken: challenge.token,
+        expiresIn: challenge.expiresIn,
+      });
+    }
+
+    const { accessToken: token, refreshToken } = await sessionService.issueSession(user, {
+      userAgent: req.headers['user-agent'] || '',
+      ip: req.ip || req.socket?.remoteAddress || '',
+      authMethod: 'oauth',
+    });
+    setRefreshCookie(res, refreshToken);
+
+    signinAlert
+      .observe(user, { userAgent: req.headers['user-agent'] || '', ip: req.ip || req.socket?.remoteAddress || '' })
+      .catch((err) => console.error(`[signin-alert] FAILED: ${(err && err.message) || err}`));
 
     return res.json({
       success: true,
       token,
+      expiresIn: accessTokenSeconds(),
       user: {
         id: user._id,
         firstName: user.firstName,
@@ -86,6 +118,7 @@ router.post('/google/exchange', async (req, res) => {
         email: user.email,
         role: user.role,
         isSuperAdmin: isSuperAdminUser(user),
+        mfaEnabled: false,
       },
     });
   } catch (error) {

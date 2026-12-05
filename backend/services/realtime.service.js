@@ -23,6 +23,19 @@ const LiveMessage = require("../models/liveMessage.model");
 const resultService = require("./result.service");
 const { validateActivity } = require("../services/quizValidation.service");
 const { canManageEvent } = require("../middleware/auth.middleware");
+const { isMfaSatisfied } = require("./privileged-access.service");
+
+/**
+ * canManageEvent + the second-factor rule.
+ *
+ * An organizer who has switched MFA on can only control a live session from a
+ * connection that answered the second factor. Without this, "organizer" on a
+ * socket would be reachable with a stolen password alone.
+ */
+async function canManageEventVerified(user, event, mfaVerified) {
+  if (!(await canManageEvent(user, event))) return false;
+  return isMfaSatisfied(user && user.id, mfaVerified);
+}
 const { canAccessPrivateEvent } = require("./event-permissions.service");
 // Part 5, Phase 2 — cross-socket rate guards (§24 REALTIME)
 const { SlidingWindow } = require("../utils/frequency-limiter");
@@ -307,7 +320,7 @@ const PRE_LIVE_STATES = ["DRAFT", "PUBLISHED", "REGISTRATION_OPEN", "REGISTRATIO
 const JOINABLE_STATES = ["CHECK_IN", "WAITING", "LIVE", "PAUSED"];
 const ENDED_STATES = ["COMPLETED", "CANCELLED"];
 
-async function validateJoin(user, eventId) {
+async function validateJoin(user, eventId, mfaVerified = false) {
   const event = await Event.findById(eventId).select(
     "title slug liveState visibility removedAt archivedAt createdBy organizerType organizerId liveSettings organization"
   );
@@ -317,7 +330,7 @@ async function validateJoin(user, eventId) {
   if (ENDED_STATES.includes(event.liveState)) {
     return { ok: false, code: ERROR_CODES.EVENT_ENDED, message: "This event has already ended", event };
   }
-  const isOrganizer = await canManageEvent(user, event);
+  const isOrganizer = await canManageEventVerified(user, event, mfaVerified);
   if (event.archivedAt && !isOrganizer) {
     return { ok: false, code: ERROR_CODES.VALIDATION_FAILED, message: "Event not found", event: null };
   }
@@ -1024,7 +1037,7 @@ async function commandGuard(socket, payload, needActivityId) {
       emitError(socket, ERROR_CODES.VALIDATION_FAILED, "Event not found");
       return null;
     }
-    if (!(await canManageEvent(socket.data.user, event))) {
+    if (!(await canManageEventVerified(socket.data.user, event, socket.data.mfaVerified))) {
       emitError(socket, ERROR_CODES.NOT_AUTHORIZED, "You are not allowed to control this event");
       return null;
     }
@@ -1223,7 +1236,7 @@ function registerHandlers(socket) {
         return;
       }
 
-      const result = await validateJoin(user, eventId);
+      const result = await validateJoin(user, eventId, socket.data.mfaVerified);
       if (!result.ok) {
         if (ack) ack({ ok: false, code: result.code, message: result.message, notStarted: Boolean(result.notStarted) });
         return emitError(socket, result.code, result.message);
@@ -1341,7 +1354,7 @@ function registerHandlers(socket) {
       }
       const event = await Event.findById(eventId).select("liveState removedAt organizerType organizerId createdBy");
       if (!event || event.removedAt) return emitError(socket, ERROR_CODES.VALIDATION_FAILED, "Event not found");
-      if (!(await canManageEvent(user, event))) {
+      if (!(await canManageEventVerified(user, event, socket.data.mfaVerified))) {
         return emitError(socket, ERROR_CODES.NOT_AUTHORIZED, "You are not allowed to control this event");
       }
       if (event.liveState === "LIVE") {
@@ -1373,7 +1386,7 @@ function registerHandlers(socket) {
       const eventId = String(payload?.eventId || "");
       const event = await Event.findById(eventId).select("liveState removedAt organizerType organizerId createdBy");
       if (!event || event.removedAt) return emitError(socket, ERROR_CODES.VALIDATION_FAILED, "Event not found");
-      if (!(await canManageEvent(user, event))) {
+      if (!(await canManageEventVerified(user, event, socket.data.mfaVerified))) {
         return emitError(socket, ERROR_CODES.NOT_AUTHORIZED, "You are not allowed to control this event");
       }
       if (event.liveState !== "LIVE") {
@@ -1401,7 +1414,7 @@ function registerHandlers(socket) {
       const eventId = String(payload?.eventId || "");
       const event = await Event.findById(eventId).select("liveState removedAt organizerType organizerId createdBy");
       if (!event || event.removedAt) return emitError(socket, ERROR_CODES.VALIDATION_FAILED, "Event not found");
-      if (!(await canManageEvent(user, event))) {
+      if (!(await canManageEventVerified(user, event, socket.data.mfaVerified))) {
         return emitError(socket, ERROR_CODES.NOT_AUTHORIZED, "You are not allowed to control this event");
       }
       if (event.liveState !== "PAUSED") {
@@ -1431,7 +1444,7 @@ function registerHandlers(socket) {
       const eventId = String(payload?.eventId || "");
       const event = await Event.findById(eventId).select("liveState removedAt organizerType organizerId createdBy");
       if (!event || event.removedAt) return emitError(socket, ERROR_CODES.VALIDATION_FAILED, "Event not found");
-      if (!(await canManageEvent(user, event))) {
+      if (!(await canManageEventVerified(user, event, socket.data.mfaVerified))) {
         return emitError(socket, ERROR_CODES.NOT_AUTHORIZED, "You are not allowed to control this event");
       }
       if (event.liveState === "COMPLETED") {
@@ -1928,7 +1941,7 @@ function registerHandlers(socket) {
       if (!event || event.removedAt) {
         return emitError(socket, ERROR_CODES.VALIDATION_FAILED, "Event not found");
       }
-      if (!(await canManageEvent(socket.data.user, event))) {
+      if (!(await canManageEventVerified(socket.data.user, event, socket.data.mfaVerified))) {
         return emitError(socket, ERROR_CODES.NOT_AUTHORIZED, "You are not allowed to control this event");
       }
       const mode = event.liveSettings?.leaderboardVisibility || "after_activity";
@@ -1957,7 +1970,7 @@ function registerHandlers(socket) {
       if (!event || event.removedAt) {
         return emitError(socket, ERROR_CODES.VALIDATION_FAILED, "Event not found");
       }
-      if (!(await canManageEvent(socket.data.user, event))) {
+      if (!(await canManageEventVerified(socket.data.user, event, socket.data.mfaVerified))) {
         return emitError(socket, ERROR_CODES.NOT_AUTHORIZED, "You are not allowed to control this event");
       }
       await broadcastLeaderboard(eventId, event, false);
@@ -2050,7 +2063,7 @@ function registerHandlers(socket) {
       const doc = await QAQuestion.findById(String(payload?.questionId || ""));
       if (!doc) return emitError(socket, ERROR_CODES.VALIDATION_FAILED, "Question not found");
       const ev = await Event.findById(doc.event).select("createdBy removedAt organizerType organizerId");
-      if (!ev || ev.removedAt || !(await canManageEvent(socket.data.user, ev))) {
+      if (!ev || ev.removedAt || !(await canManageEventVerified(socket.data.user, ev, socket.data.mfaVerified))) {
         return emitError(socket, ERROR_CODES.NOT_AUTHORIZED, "You are not allowed to moderate this event");
       }
       if (doc.status === "open" || doc.status === "featured") {
@@ -2078,7 +2091,7 @@ function registerHandlers(socket) {
       const doc = await QAQuestion.findById(String(payload?.questionId || ""));
       if (!doc) return emitError(socket, ERROR_CODES.VALIDATION_FAILED, "Question not found");
       const ev = await Event.findById(doc.event).select("createdBy removedAt organizerType organizerId");
-      if (!ev || ev.removedAt || !(await canManageEvent(socket.data.user, ev))) {
+      if (!ev || ev.removedAt || !(await canManageEventVerified(socket.data.user, ev, socket.data.mfaVerified))) {
         return emitError(socket, ERROR_CODES.NOT_AUTHORIZED, "You are not allowed to moderate this event");
       }
       doc.status = "answered";
@@ -2102,7 +2115,7 @@ function registerHandlers(socket) {
       const doc = await QAQuestion.findById(String(payload?.questionId || ""));
       if (!doc) return emitError(socket, ERROR_CODES.VALIDATION_FAILED, "Question not found");
       const ev = await Event.findById(doc.event).select("createdBy removedAt organizerType organizerId");
-      if (!ev || ev.removedAt || !(await canManageEvent(socket.data.user, ev))) {
+      if (!ev || ev.removedAt || !(await canManageEventVerified(socket.data.user, ev, socket.data.mfaVerified))) {
         return emitError(socket, ERROR_CODES.NOT_AUTHORIZED, "You are not allowed to moderate this event");
       }
       doc.status = "hidden";
@@ -2185,7 +2198,7 @@ function registerHandlers(socket) {
         return;
       }
       const ev = await Event.findById(msg.event).select("createdBy removedAt organizerType organizerId");
-      if (!ev || ev.removedAt || !(await canManageEvent(socket.data.user, ev))) {
+      if (!ev || ev.removedAt || !(await canManageEventVerified(socket.data.user, ev, socket.data.mfaVerified))) {
         return emitError(socket, ERROR_CODES.NOT_AUTHORIZED, "You are not allowed to moderate this event");
       }
       msg.deletedAt = new Date();
@@ -2207,7 +2220,7 @@ function registerHandlers(socket) {
       const msg = await LiveMessage.findById(String(payload?.messageId || ""));
       if (!msg || msg.deletedAt) return emitError(socket, ERROR_CODES.VALIDATION_FAILED, "Message not found");
       const ev = await Event.findById(msg.event).select("createdBy removedAt organizerType organizerId");
-      if (!ev || ev.removedAt || !(await canManageEvent(socket.data.user, ev))) {
+      if (!ev || ev.removedAt || !(await canManageEventVerified(socket.data.user, ev, socket.data.mfaVerified))) {
         return emitError(socket, ERROR_CODES.NOT_AUTHORIZED, "You are not allowed to moderate this event");
       }
       let prevPinnedId = null;
@@ -2242,7 +2255,7 @@ function registerHandlers(socket) {
       const muted = Boolean(payload?.muted);
       const event = await Event.findById(eventId).select("createdBy removedAt organizerType organizerId");
       if (!event || event.removedAt) return emitError(socket, ERROR_CODES.VALIDATION_FAILED, "Event not found");
-      if (!(await canManageEvent(socket.data.user, event))) {
+      if (!(await canManageEventVerified(socket.data.user, event, socket.data.mfaVerified))) {
         return emitError(socket, ERROR_CODES.NOT_AUTHORIZED, "You are not allowed to moderate this event");
       }
       const session = await ParticipantSession.findOneAndUpdate(
@@ -2277,7 +2290,7 @@ function registerHandlers(socket) {
       }
       const event = await Event.findById(eventId).select("liveState removedAt organizerType organizerId createdBy");
       if (!event || event.removedAt) return emitError(socket, ERROR_CODES.VALIDATION_FAILED, "Event not found");
-      if (!(await canManageEvent(socket.data.user, event))) {
+      if (!(await canManageEventVerified(socket.data.user, event, socket.data.mfaVerified))) {
         return emitError(socket, ERROR_CODES.NOT_AUTHORIZED, "You are not allowed to run this event");
       }
       if (!["WAITING", "LIVE", "PAUSED", "CHECK_IN"].includes(event.liveState)) {
@@ -2413,11 +2426,11 @@ function init(socketIo) {
 }
 
 /** HTTP-facing: role-scoped live state (used by GET /api/events/:id/live/state). */
-async function liveStateFor(eventId, user) {
+async function liveStateFor(eventId, user, mfaVerified = false) {
   const event = await Event.findById(eventId)
     .select("removedAt archivedAt visibility organizerType organizerId createdBy");
   if (!event || event.removedAt) return { notFound: true };
-  const isOrganizer = await canManageEvent(user, event);
+  const isOrganizer = await canManageEventVerified(user, event, mfaVerified);
   if (event.archivedAt && !isOrganizer) return { notFound: true };
   if (!(await canAccessPrivateEvent(user, event))) return { notFound: true };
   if (isOrganizer) return { organizer: await stateForOrganizer(eventId) };

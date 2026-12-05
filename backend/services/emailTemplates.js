@@ -307,3 +307,137 @@ exports.registrationConfirmed = ({ user, event }) => {
     text: `Hey ${user.firstName},\n\nYour registration for ${event.title} is confirmed!\n\nDate: ${fmtDate(event.startDate)}\n${eventLocation(event)}`,
   };
 };
+
+/**
+ * Sent after a successful password reset. If the reset was not the owner's
+ * doing, this is the only warning they get — so it says what to do, not just
+ * what happened.
+ */
+exports.passwordChanged = ({ user, supportEmail = "" }) => {
+  const help = supportEmail
+    ? ` If this wasn't you, contact us immediately at <a href="mailto:${escapeHtml(supportEmail)}" style="color:${BRAND.blue};">${escapeHtml(supportEmail)}</a> and reset your password from the sign-in page.`
+    : " If this wasn't you, reset your password from the sign-in page immediately and contact support.";
+  const body = `
+    <h2 style="margin:0 0 12px;color:${BRAND.navy};font-size:20px;">Your password was changed</h2>
+    <p style="margin:0 0 6px;">Hey ${escapeHtml(user.firstName)},</p>
+    <p style="margin:0 0 6px;">The password for your EventHub account was just reset. Every other device has been signed out.</p>
+    <p style="margin:0;">${help}</p>`;
+  return {
+    html: layout({
+      title: "Your EventHub password was changed",
+      previewText: "Your EventHub password was changed",
+      body,
+      footerNote: "You are receiving this because a password reset was completed for your account.",
+    }),
+    text: `Hey ${user.firstName},\n\nThe password for your EventHub account was just reset. Every other device has been signed out.${
+      supportEmail ? `\n\nIf this wasn't you, contact us immediately at ${supportEmail} and reset your password.` : "\n\nIf this wasn't you, reset your password immediately and contact support."
+    }`,
+  };
+};
+
+/**
+ * "Two-factor authentication was turned on / off".
+ *
+ * Turning it OFF is the one that matters: it is how an attacker who has a
+ * password tries to make the second factor go away, and this is the only
+ * warning the owner gets. Turning it on gets a short confirmation.
+ */
+exports.mfaChanged = ({ user, enabled, supportEmail = "" }) => {
+  const help = supportEmail
+    ? ` If this wasn't you, contact us immediately at <a href="mailto:${escapeHtml(supportEmail)}" style="color:${BRAND.blue};">${escapeHtml(supportEmail)}</a> and reset your password from the sign-in page.`
+    : " If this wasn't you, reset your password from the sign-in page immediately and contact support.";
+  const headline = enabled ? "Two-factor authentication is on" : "Two-factor authentication was turned off";
+  const detail = enabled
+    ? "From now on, signing in needs a code from your authenticator app as well as your password. Your other devices have been signed out."
+    : "Your account is back to password-only sign-in, and your other devices have been signed out. Recovery codes that were left are no longer valid.";
+  const body = `
+    <h2 style="margin:0 0 12px;color:${BRAND.navy};font-size:20px;">${headline}</h2>
+    <p style="margin:0 0 6px;">Hey ${escapeHtml(user.firstName)},</p>
+    <p style="margin:0 0 6px;">${detail}</p>
+    <p style="margin:0;">${help}</p>`;
+  return {
+    html: layout({
+      title: headline,
+      previewText: headline,
+      body,
+      footerNote: "You are receiving this because the two-factor settings of your account changed.",
+    }),
+    text: `Hey ${user.firstName},\n\n${detail}${
+      supportEmail ? `\n\nIf this wasn't you, contact us immediately at ${supportEmail} and reset your password.` : "\n\nIf this wasn't you, reset your password immediately and contact support."
+    }`,
+  };
+};
+
+/**
+ * "An administrator reset your two-factor authentication."
+ *
+ * Sent only for the break-glass reset. It must be impossible to miss: the
+ * account is back to password-only sign-in, and the owner may be the one who
+ * lost their phone — or the one being attacked.
+ */
+exports.mfaReset = ({ user, supportEmail = "" }) => {
+  const help = supportEmail
+    ? ` If you did not ask for this, contact us immediately at <a href="mailto:${escapeHtml(supportEmail)}" style="color:${BRAND.blue};">${escapeHtml(supportEmail)}</a> and reset your password.`
+    : " If you did not ask for this, reset your password immediately and contact support.";
+  const body = `
+    <h2 style="margin:0 0 12px;color:${BRAND.navy};font-size:20px;">Two-factor authentication was reset</h2>
+    <p style="margin:0 0 6px;">Hey ${escapeHtml(user.firstName || "there")},</p>
+    <p style="margin:0 0 6px;">An EventHub administrator turned off two-factor authentication on your account, and every device has been signed out. You can sign in with your password alone, and set it up again from Settings.</p>
+    <p style="margin:0;">${help}</p>`;
+  return {
+    html: layout({
+      title: "Two-factor authentication was reset",
+      previewText: "Two-factor authentication was reset",
+      body,
+      footerNote: "You are receiving this because an administrator reset the two-factor settings of your account.",
+    }),
+    text: `Hey ${user.firstName || "there"},\n\nAn EventHub administrator turned off two-factor authentication on your account, and every device has been signed out. You can sign in with your password alone, and set it up again from Settings.${
+      supportEmail ? `\n\nIf you did not ask for this, contact us immediately at ${supportEmail} and reset your password.` : "\n\nIf you did not ask for this, reset your password immediately and contact support."
+    }`,
+  };
+};
+
+/**
+ * "A new device signed in to your account."
+ *
+ * The only warning an owner gets when a stolen password is used. It has to
+ * answer three questions at a glance — which device, from where, when — and
+ * say what to do if it was not them, in one line, without a wall of text.
+ */
+exports.newSignIn = ({ user, device, ip, when, isNewLocation = false, resetUrl = "" }) => {
+  const whenText = new Date(when).toUTCString().replace(" GMT", " UTC");
+  const headline = isNewLocation ? "New sign-in from a new location" : "New device signed in";
+  const detail = isNewLocation
+    ? "A device you have used before signed in from a network we have not seen on this account."
+    : "A device we have not seen before signed in to your account.";
+  const action = resetUrl
+    ? `If this was you, you can ignore this e-mail. If it was not, <a href="${escapeHtml(resetUrl)}" style="color:${BRAND.blue};">reset your password</a> right away — it signs out every other device.`
+    : "If this was you, you can ignore this e-mail. If it was not, reset your password right away from the sign-in page — it signs out every other device.";
+  const rows = [
+    ["Device", device || "Unknown device"],
+    ["IP address", ip || "Unknown"],
+    ["When", whenText],
+  ]
+    .map(
+      ([label, value]) =>
+        `<tr><td style="padding:4px 12px 4px 0;color:#6b7280;font-size:13px;">${label}</td><td style="padding:4px 0;color:#111827;font-size:13px;">${escapeHtml(String(value))}</td></tr>`
+    )
+    .join("");
+  const body = `
+    <h2 style="margin:0 0 12px;color:${BRAND.navy};font-size:20px;">${headline}</h2>
+    <p style="margin:0 0 6px;">Hey ${escapeHtml(user.firstName || "there")},</p>
+    <p style="margin:0 0 12px;">${detail}</p>
+    <table role="presentation" style="margin:0 0 12px;border-collapse:collapse;">${rows}</table>
+    <p style="margin:0;">${action}</p>`;
+  return {
+    html: layout({
+      title: headline,
+      previewText: `${device || "A device"} signed in to your EventHub account`,
+      body,
+      footerNote: "You are receiving this because a new device signed in to your account.",
+    }),
+    text: `Hey ${user.firstName || "there"},\n\n${detail}\n\nDevice: ${device || "Unknown device"}\nIP address: ${ip || "Unknown"}\nWhen: ${whenText}\n\n${
+      resetUrl ? `If this was you, you can ignore this e-mail. If it was not, reset your password right away: ${resetUrl}` : "If this was you, you can ignore this e-mail. If it was not, reset your password right away from the sign-in page."
+    }`,
+  };
+};

@@ -13,6 +13,7 @@ import {
   Video,
 } from "lucide-react";
 import { api } from "@/utils/api";
+import { useSessionResolved, useSignedIn } from "@/utils/session";
 import { getImageUrl } from "@/utils/image";
 import { Button } from "@/components/ui/button";
 import {
@@ -68,9 +69,12 @@ export default function MyRegistrationsPage() {
   );
   const [ticketModal, setTicketModal] = useState<UserTicket | null>(null);
 
+  const signedIn = useSignedIn();
+  const sessionResolved = useSessionResolved();
+
   useEffect(() => {
-    const token = localStorage.getItem("token");
-    if (!token) {
+    if (!sessionResolved) return; // the refresh after a reload has not settled
+    if (!signedIn) {
       router.replace("/login?returnUrl=%2Fuser%2Fregistrations");
       return;
     }
@@ -102,7 +106,7 @@ export default function MyRegistrationsPage() {
         setLoading(false);
       }
     })();
-  }, [router]);
+  }, [router, signedIn, sessionResolved]);
 
   const ticketByEvent = useMemo(() => {
     const map = new Map<string, UserTicket>();

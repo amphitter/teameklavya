@@ -8,6 +8,9 @@
  *   AUTH        login/signup/OTP — 25/15m (legacy, kept for compat)
  *   AUTH_LOGIN  login/signup — 15/15m strict per IP (brute-force protection)
  *   AUTH_ME     session check — 120/min generous per user (dashboard)
+ *   AUTH_REFRESH token rotation — 30/min, keyed by the refresh token itself so
+ *               a campus NAT full of signed-in devices cannot exhaust it;
+ *               a caller with no cookie is bounded by the global /api bucket
  *   AUTH_PASSWORD password forgot/reset — 5/15m strict
  *   SOCIAL      follow/like/comment/post/save — 30/min
  *   MESSAGING   message send — 20/min
@@ -35,6 +38,8 @@ const { ipKeyGenerator } = require("express-rate-limit");
 const { RateLimitError } = require("../utils/app-error");
 const metrics = require("../services/metrics.service");
 const { rateLimitBackend } = require("../providers/redis/sliding-window.store");
+const crypto = require("crypto");
+const { readRefreshCookie } = require("../utils/cookies");
 const { SlidingWindowStore } = require("../providers/redis/rate-limit-store.adapter");
 
 /** domain -> the store that limiter was built with (tests + dashboard). */
@@ -48,7 +53,12 @@ const DEFAULTS = {
   AUTH:          { limit: 25,  windowMs: 15 * MINUTE }, // legacy compat
   AUTH_LOGIN:    { limit: 15,  windowMs: 15 * MINUTE }, // login/signup strict, per IP
   AUTH_ME:       { limit: 120, windowMs: MINUTE },       // session check generous, per user ID
+  AUTH_REFRESH:  { limit: 30,  windowMs: MINUTE },       // token rotation, per refresh token (IP fallback)
   AUTH_PASSWORD: { limit: 5,   windowMs: 15 * MINUTE },  // password forgot/reset very strict
+  // Second-factor answers. Each challenge allows five guesses of its own, and a
+  // challenge needs a correct password to obtain; this caps how many
+  // challenges one address can answer, per IP.
+  AUTH_MFA:      { limit: 20,  windowMs: 15 * MINUTE },
   SOCIAL:        { limit: 30,  windowMs: MINUTE },
   MESSAGING:     { limit: 20,  windowMs: MINUTE },
   SEARCH:        { limit: 30,  windowMs: MINUTE },
@@ -118,8 +128,27 @@ function defaultKeyGenerator(req) {
   return `ip:${ipKeyGenerator(ip)}`;
 }
 
+/**
+ * /auth/refresh is authenticated by the cookie, so req.user is not set yet and
+ * the default key would be the IP address. Hundreds of attendees behind one
+ * campus NAT legitimately rotate tokens at the same moment (a live session
+ * reconnecting); keying by the token itself counts each device on its own.
+ */
+function refreshKeyGenerator(req) {
+  const token = readRefreshCookie(req);
+  if (!token) return defaultKeyGenerator(req); // never reached: skipped below
+  return "rt:" + crypto.createHash("sha256").update(token).digest("hex").slice(0, 32);
+}
+
+/**
+ * A request without the refresh cookie cannot rotate anything — the
+ * controller refuses it before touching the database — so it is left to the
+ * global /api bucket (300/min per IP) rather than filling the per-device one.
+ */
+const skipWithoutRefreshCookie = (req) => !readRefreshCookie(req);
+
 /** Build one express-rate-limit instance for a domain, raising RateLimitError. */
-function createLimiter(domain) {
+function createLimiter(domain, { keyGenerator = defaultKeyGenerator, skip } = {}) {
   if (isRateLimitingDisabled()) {
     return (_req, _res, next) => next();
   }
@@ -140,7 +169,8 @@ function createLimiter(domain) {
     store,
     standardHeaders: "draft-7",
     legacyHeaders: false,
-    keyGenerator: defaultKeyGenerator,
+    keyGenerator,
+    ...(skip ? { skip } : {}),
     handler: (req, _res, next) => {
       metrics.recordRateLimit(domain);
       const resetTime = req.rateLimit && req.rateLimit.resetTime;
@@ -155,7 +185,9 @@ const limiters = {
   auth: createLimiter("AUTH"), // legacy, kept but not mounted globally
   authLogin: createLimiter("AUTH_LOGIN"),
   authMe: createLimiter("AUTH_ME"),
+  authRefresh: createLimiter("AUTH_REFRESH", { keyGenerator: refreshKeyGenerator, skip: skipWithoutRefreshCookie }),
   authPassword: createLimiter("AUTH_PASSWORD"),
+  authMfa: createLimiter("AUTH_MFA"),
   social: createLimiter("SOCIAL"),
   messaging: createLimiter("MESSAGING"),
   search: createLimiter("SEARCH"),

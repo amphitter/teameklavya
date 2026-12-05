@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { API_ORIGIN } from "@/utils/api";
+import { setSession } from "@/utils/session";
 import { hasPlatformAdminAccess } from "@/lib/superAdmin";
 
 function isSafeReturnUrl(url: string): boolean {
@@ -33,28 +34,41 @@ export default function OAuthCallback() {
           `${API_ORIGIN}/api/auth/google/exchange`,
           {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            // Lets the browser store the HttpOnly refresh cookie the server sets.
+            credentials: "include",
+            headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
             body: JSON.stringify({ code }),
           }
         );
         const data = await res.json();
 
+        // Google proves the first factor only. An account with two-factor
+        // authentication gets a challenge here, exactly as after a password;
+        // the sign-in is finished on the login screen with the code.
+        if (res.ok && data.success && data.mfaRequired && data.challengeToken) {
+          try {
+            sessionStorage.setItem("eh_mfa_challenge", data.challengeToken);
+          } catch {}
+          router.replace("/login?mfa=1");
+          return;
+        }
+
         if (!res.ok || !data.success || !data.token) {
           throw new Error(data.message || "Login failed");
         }
 
-        localStorage.setItem("token", data.token);
-        localStorage.setItem("role", (data.user?.role || "user").toLowerCase());
-        localStorage.setItem(
-          "user",
-          JSON.stringify({
+        setSession(
+          data.token,
+          {
             id: data.user?.id || "",
             email: data.user?.email || "",
             firstName: data.user?.firstName || "",
             lastName: data.user?.lastName || "",
             role: data.user?.role || "user",
             isSuperAdmin: data.user?.isSuperAdmin === true,
-          })
+          },
+          (data.user?.role || "user").toLowerCase(),
+          data.expiresIn
         );
 
         // Preserve returnUrl from OAuth flow — stored before redirect to Google

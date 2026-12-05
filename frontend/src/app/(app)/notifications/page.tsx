@@ -6,6 +6,7 @@ import { api } from "@/utils/api";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, SignInRequired, Skeleton } from "@/components/states";
 import { useSessionUser } from "@/components/shell/use-session-user";
+import { useSignedIn } from "@/utils/session";
 import { NotificationRow, type NotificationData } from "@/components/notifications/notification-item";
 
 /** Full notifications page — everything that ever happened, newest first. */
@@ -19,9 +20,11 @@ export default function NotificationsPage() {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [unread, setUnread] = useState(0);
 
+  const signedIn = useSignedIn();
+
   const load = useCallback(() => {
     // No session → the request can only 401; show the sign-in state instead.
-    if (!localStorage.getItem("token")) {
+    if (!signedIn) {
       setItems([]);
       setLoading(false);
       return;
@@ -38,7 +41,7 @@ export default function NotificationsPage() {
       })
       .catch(() => setError(true))
       .finally(() => setLoading(false));
-  }, []);
+  }, [signedIn]);
 
   useEffect(load, [load]);
 

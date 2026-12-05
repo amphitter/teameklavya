@@ -1,22 +1,40 @@
 const { validationResult } = require('express-validator');
-const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
+const { hashPassword, verifyPassword, burnVerificationTime } = require('../utils/password');
 const User = require('../models/user.model');
 const emailService = require('../services/email.service');
 const templates = require('../services/emailTemplates');
-const { generateToken, generateOTP } = require('../utils/crypto');
+const recovery = require('../services/account-recovery.service');
+const { hashSecret } = require('../utils/secret-hash');
 const { frontendBaseUrl } = require('../utils/frontend-url');
 const { isSuperAdminUser } = require('../services/ownership.service');
+const sessionService = require('../services/session.service');
+const mfaService = require('../services/mfa.service');
+const accountThrottle = require('../services/account-throttle.service');
+const signinAlert = require('../services/signin-alert.service');
+const privileged = require('../services/privileged-access.service');
+const { accessTokenSeconds, verifyAccessToken } = require('../utils/tokens');
+const { setRefreshCookie, clearRefreshCookie, readRefreshCookie } = require('../utils/cookies');
 
-const OTP_TTL_MINUTES = Number(process.env.OTP_TTL_MINUTES || 10);
+const OTP_TTL_MINUTES = recovery.OTP_TTL_MINUTES;
 
-function signJwt(user) {
-  return jwt.sign(
-    { id: user._id, role: user.role, email: user.email, purpose: 'auth', tokenVersion: user.tokenVersion || 0 },
-    process.env.JWT_SECRET,
-    { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
-  );
+/** A failed reset attempt never says which of the two fields was wrong. */
+const RESET_ERROR = 'Invalid or expired reset request';
+
+/**
+ * Shown for a throttled account AND for an address that does not exist — the
+ * counter runs for both, so the answer cannot be used to find out who has an
+ * account.
+ */
+const LOGIN_THROTTLED = 'Too many failed sign-in attempts. Please wait a few minutes before trying again.';
+
+/** Records the sign-in and tells the owner if the device is new. Never blocks. */
+function noteSignIn(user, req) {
+  signinAlert.observe(user, requestMeta(req)).catch((err) => {
+    // No address, no IP: who signed in from where is not for the log.
+    console.error(`[signin-alert] FAILED: ${(err && err.message) || err}`);
+  });
 }
+
 
 exports.signup = async (req, res) => {
   // expected: firstName,lastName,email,password,confirmPassword,acceptTerms(boolean)
@@ -31,17 +49,18 @@ exports.signup = async (req, res) => {
     const existing = await User.findOne({ email });
     if (existing) return res.status(409).json({ message: 'Email already registered' });
 
-    const salt = await bcrypt.genSalt(10);
-    const passwordHash = await bcrypt.hash(password, salt);
+    const passwordHash = await hashPassword(password);
 
-    // create email verification token
-    const verifyToken = generateToken(18);
-    const verifyExpires = new Date(Date.now() + 24 * 3600 * 1000); // 24h
+    /* The token goes into the link; only its digest is stored. The policy
+       module writes onto a plain object so the same rules apply here, on
+       resend, and in the selftest. */
+    const pending = {};
+    const verifyToken = recovery.issueEmailVerificationToken(pending);
 
     const user = await User.create({
       firstName, lastName, email, passwordHash,
-      emailVerifyToken: verifyToken,
-      emailVerifyExpires: verifyExpires
+      emailVerifyToken: pending.emailVerifyToken,
+      emailVerifyExpires: pending.emailVerifyExpires
     });
 
     /* The account already exists by this point — User.create() succeeded above.
@@ -61,9 +80,8 @@ exports.signup = async (req, res) => {
       if (sent && sent.skipped) emailSent = false;
     } catch (err) {
       emailSent = false;
-      console.error(
-        `[signup] verification email FAILED for ${user.email}: ${(err && err.message) || err}`
-      );
+      // No address in the log: who signed up is not something the log needs.
+      console.error(`[signup] verification email FAILED: ${(err && err.message) || err}`);
     }
 
     return res.status(201).json({
@@ -92,11 +110,7 @@ exports.sendVerificationEmail = async (user, verifyUrl) => {
     text,
   });
   if (result && result.skipped) {
-    console.warn(
-      `[signup] verification email NOT SENT for ${user.email} — no email provider configured`
-    );
-  } else {
-    console.log(`Verification email sent to ${user.email}`);
+    console.warn('[signup] verification email NOT SENT — no email provider configured');
   }
   return result;
 };
@@ -123,11 +137,10 @@ exports.resendVerification = async (req, res) => {
     if (user.emailVerified) return res.json({ message: GENERIC });
 
     // Rotate the token: the old one may have been the thing that never arrived.
-    user.emailVerifyToken = generateToken(18);
-    user.emailVerifyExpires = new Date(Date.now() + 24 * 3600 * 1000);
+    const verifyToken = recovery.issueEmailVerificationToken(user);
     await user.save();
 
-    const verifyUrl = `${frontendBaseUrl()}/verify-email?token=${user.emailVerifyToken}&email=${encodeURIComponent(email)}`;
+    const verifyUrl = `${frontendBaseUrl()}/verify-email?token=${verifyToken}&email=${encodeURIComponent(email)}`;
 
     await exports.sendVerificationEmail(user, verifyUrl);
     return res.json({ message: GENERIC });
@@ -145,13 +158,16 @@ exports.verifyEmail = async (req, res) => {
     const { token, email } = req.query;
     if (!token || !email) return res.status(400).send('Missing token or email');
 
-    const user = await User.findOne({ email, emailVerifyToken: token });
-    if (!user) return res.status(400).send('Invalid token or email');
-    if (user.emailVerifyExpires < Date.now()) return res.status(400).send('Token expired');
+    /* The lookup is by address, then a constant-time digest comparison. "Wrong
+       token" and "expired token" get the same answer so the endpoint cannot be
+       used to tell a live link from a dead one. */
+    const user = await User.findOne({ email: String(email).toLowerCase().trim() });
+    if (!user || !recovery.emailVerificationTokenIsValid(user, String(token))) {
+      return res.status(400).send(recovery.GENERIC_LINK_ERROR);
+    }
 
     user.emailVerified = true;
-    user.emailVerifyToken = undefined;
-    user.emailVerifyExpires = undefined;
+    recovery.clearEmailVerificationToken(user);
     await user.save();
 
     // Redirect to frontend success page or return JSON
@@ -165,14 +181,37 @@ exports.verifyEmail = async (req, res) => {
 exports.login = async (req, res) => {
   try {
     const { email, password } = req.body;
+    /* Counted per ACCOUNT, before the password is checked: an attacker who
+       rotates addresses cannot get a fresh budget, and a throttled account
+       costs no Argon2 time. */
+    const throttle = await accountThrottle.loginAttempt(email);
+    if (!throttle.allowed) {
+      res.set('Retry-After', String(throttle.retryAfterSeconds));
+      return res.status(429).json({ message: LOGIN_THROTTLED });
+    }
+
     const user = await User.findOne({ email });
-    if (!user) return res.status(401).json({ message: 'Invalid credentials' });
+    if (!user) {
+      // Same work as a real check, so timing does not reveal registered e-mails.
+      await burnVerificationTime(password);
+      return res.status(401).json({ message: 'Invalid credentials' });
+    }
 
     // if password not set (oauth user) ask to login with provider or set password
     if (!user.passwordHash) return res.status(403).json({ message: 'No local password set. Login with OAuth provider or set password.' });
 
-    const match = await bcrypt.compare(password, user.passwordHash);
-    if (!match) return res.status(401).json({ message: 'Invalid credentials' });
+    const { valid, needsRehash } = await verifyPassword(user.passwordHash, password);
+    if (!valid) return res.status(401).json({ message: 'Invalid credentials' });
+
+    // The password was right: the failures that led here were someone else's,
+    // or a typo that has now been corrected.
+    await accountThrottle.loginSucceeded(email);
+
+    // Legacy bcrypt hash: the password is correct, so upgrade it in place.
+    if (needsRehash) {
+      user.passwordHash = await hashPassword(password);
+      await user.save();
+    }
 
     if (!user.emailVerified) {
       // optional: enforce email verification before allowing full login
@@ -204,31 +243,25 @@ exports.login = async (req, res) => {
       }
     }
 
-    const token = signJwt(user);
-    /* `_id` is the canonical key — /auth/me and every other endpoint return
-       it, and the frontend compares against it to decide ownership (sent vs
-       received messages, post authorship, follow state). Returning only `id`
-       here meant the stored session user had no `_id` at all, so every one of
-       those comparisons silently evaluated false.
-       `id` is kept for any existing client that already depends on it. */
+    // The password is correct — but on an account with a second factor that is
+    // only the first half. No session, no cookie and no access token are issued
+    // here; the caller gets a short-lived challenge to answer instead.
+    if (user.mfa && user.mfa.enabled) {
+      const challenge = await mfaService.createChallenge(user, requestMeta(req));
+      return res.json({
+        mfaRequired: true,
+        challengeToken: challenge.token,
+        expiresIn: challenge.expiresIn,
+      });
+    }
+
+    const { accessToken: token, refreshToken } = await sessionService.issueSession(user, requestMeta(req));
+    setRefreshCookie(res, refreshToken);
+    noteSignIn(user, req);
     return res.json({
       token,
-      user: {
-        _id: user._id,
-        id: user._id,
-        firstName: user.firstName,
-        lastName: user.lastName,
-        email: user.email,
-        username: user.username,
-        role: user.role,
-        isSuperAdmin: isSuperAdminUser(user),
-        /* The shell renders the account avatar, the nav avatar and every
-         * cached author label from THIS payload — it is the only identity the
-         * client stores. Leaving `profile` out meant a member with a photo saw
-         * their initials in the header next to a profile page that showed the
-         * photo, for the whole session, with nothing to refresh it (§7). */
-        profile: user.profile,
-      },
+      expiresIn: accessTokenSeconds(),
+      user: sessionUserPayload(user),
     });
   } catch (err) {
     console.error(err);
@@ -236,18 +269,284 @@ exports.login = async (req, res) => {
   }
 };
 
+/**
+ * The identity a sign-in returns.
+ *
+ * `_id` is the canonical key — /auth/me and every other endpoint return it, and
+ * the frontend compares against it to decide ownership (sent vs received
+ * messages, post authorship, follow state). Returning only `id` meant the
+ * stored session user had no `_id` at all, so every one of those comparisons
+ * silently evaluated false. `id` is kept for clients that already depend on it.
+ *
+ * `profile` is included because the shell renders the account avatar, the nav
+ * avatar and every cached author label from this payload — the only identity
+ * the client stores. Leaving it out meant a member with a photo saw their
+ * initials in the header next to a profile page that showed the photo, for the
+ * whole session, with nothing to refresh it.
+ */
+function sessionUserPayload(user) {
+  return {
+    _id: user._id,
+    id: user._id,
+    firstName: user.firstName,
+    lastName: user.lastName,
+    email: user.email,
+    username: user.username,
+    role: user.role,
+    isSuperAdmin: isSuperAdminUser(user),
+    profile: user.profile,
+    mfaEnabled: Boolean(user.mfa && user.mfa.enabled),
+  };
+}
+
+/** A suspended or banned account gets a 403 body, or null when it may proceed. */
+function restrictionResponse(user) {
+  if (user.bannedAt) {
+    return {
+      banned: true,
+      message: user.banReason ? `Your account has been permanently banned: ${user.banReason}` : 'Your account has been permanently banned.',
+    };
+  }
+  if (user.suspendedAt) {
+    const expired = user.suspensionExpiresAt && new Date(user.suspensionExpiresAt).getTime() < Date.now();
+    if (!expired) {
+      return {
+        suspended: true,
+        expiresAt: user.suspensionExpiresAt,
+        message: user.suspensionReason
+          ? `Your account has been suspended: ${user.suspensionReason}`
+          : 'Your account has been suspended.',
+      };
+    }
+  }
+  return null;
+}
+
+/* ── Multi-factor authentication ───────────────────────────────────────────
+ * Every answer a user can give is one of two things: a six-digit TOTP code,
+ * or a ten-character recovery code. The route validators accept both shapes;
+ * the service decides which it was.
+ */
+const MFA_CODE_INVALID = 'That code is not valid. Check your authenticator app, or use a recovery code.';
+const MFA_SELECT = '+mfa.secret +mfa.backupCodes +mfa.lastStep +mfa.pendingSecret +mfa.pendingExpires';
+
+/** Answers 400 with the validator's messages when the body is malformed. */
+function rejectInvalid(req, res) {
+  const errors = validationResult(req);
+  if (errors.isEmpty()) return false;
+  res.status(400).json({ errors: errors.array() });
+  return true;
+}
+
+/**
+ * POST /auth/mfa/login — the second half of a sign-in.
+ * Public: the challenge token is the credential, and it is spent on success.
+ */
+exports.mfaLogin = async (req, res) => {
+  const GENERIC = 'Invalid or expired verification code';
+  if (rejectInvalid(req, res)) return;
+  try {
+    const { challengeToken, code } = req.body || {};
+    const result = await mfaService.consumeChallenge(challengeToken, code);
+    if (!result.ok) {
+      if (result.reason === 'burned') {
+        return res.status(401).json({ message: 'Too many attempts. Please sign in again.', mfaExpired: true });
+      }
+      if (result.reason === 'expired') {
+        return res.status(401).json({ message: 'This sign-in attempt expired. Please sign in again.', mfaExpired: true });
+      }
+      return res.status(401).json({
+        message: GENERIC,
+        ...(typeof result.attemptsLeft === 'number' ? { attemptsLeft: result.attemptsLeft } : {}),
+      });
+    }
+
+    const user = result.user;
+    // The account can be restricted while the challenge is open.
+    const restricted = restrictionResponse(user);
+    if (restricted) return res.status(403).json(restricted);
+
+    const { accessToken: token, refreshToken } = await sessionService.issueSession(user, {
+      ...requestMeta(req),
+      mfaVerified: true,
+    });
+    setRefreshCookie(res, refreshToken);
+    noteSignIn(user, req);
+    return res.json({
+      token,
+      expiresIn: accessTokenSeconds(),
+      user: sessionUserPayload(user),
+    });
+  } catch (err) {
+    console.error('[mfa] sign-in failed:', (err && err.message) || err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+};
+
+/** GET /auth/mfa/status — what the security settings screen shows. */
+exports.mfaStatus = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id).select('+mfa.backupCodes email role mfa.enabled mfa.enabledAt');
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    return res.json({
+      success: true,
+      enabled: Boolean(user.mfa && user.mfa.enabled),
+      enabledAt: (user.mfa && user.mfa.enabledAt) || null,
+      backupCodesRemaining: user.mfa && user.mfa.enabled ? mfaService.backupCodesRemaining(user) : 0,
+      // Not enforced anywhere yet — but an organizer or admin should be told.
+      recommended: await privileged.isPrivilegedUser({ id: user._id, role: user.role, email: user.email }),
+      // A session that did not answer the second factor cannot use privileged
+      // actions; the screen says so instead of leaving the user to find out
+      // from a 403.
+      sessionVerified: Boolean(req.session && req.session.mfaVerified),
+    });
+  } catch (err) {
+    console.error('[mfa] status failed:', (err && err.message) || err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+};
+
+/** POST /auth/mfa/setup — start enrolment. The secret is not active until verified. */
+exports.mfaSetup = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id).select(MFA_SELECT);
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    if (user.mfa && user.mfa.enabled) {
+      return res.status(409).json({ message: 'Two-factor authentication is already on.' });
+    }
+    const setup = await mfaService.beginSetup(user);
+    return res.json({ success: true, ...setup });
+  } catch (err) {
+    console.error('[mfa] setup failed:', (err && err.message) || err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+};
+
+/**
+ * POST /auth/mfa/verify — prove a code from the secret being enrolled.
+ * On success the caller is told the recovery codes exactly once.
+ */
+exports.mfaVerify = async (req, res) => {
+  if (rejectInvalid(req, res)) return;
+  try {
+    const user = await User.findById(req.user.id).select(MFA_SELECT);
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    if (user.mfa && user.mfa.enabled) {
+      return res.status(409).json({ message: 'Two-factor authentication is already on.' });
+    }
+    const result = await mfaService.confirmSetup(user, req.body?.code);
+    if (!result.ok) {
+      const message =
+        result.reason === 'expired'
+          ? 'This setup expired. Start again and scan the new code.'
+          : MFA_CODE_INVALID;
+      return res.status(400).json({ message, reason: result.reason });
+    }
+
+    // This session just proved the second factor; the others never did, so they
+    // are signed out rather than silently upgraded.
+    await sessionService.markMfaVerified(req.session?.id);
+    await sessionService.revokeOtherSessions(req.user.id, req.session?.id, 'mfa_enabled');
+
+    exports.sendMfaChangedEmail(user, true).catch((err) => {
+      console.error(`[mfa] change notice FAILED: ${(err && err.message) || err}`);
+    });
+
+    return res.json({ success: true, backupCodes: result.backupCodes });
+  } catch (err) {
+    console.error('[mfa] verify failed:', (err && err.message) || err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+};
+
+/**
+ * POST /auth/mfa/disable — turn it off.
+ * Needs the password AND a current code: a stolen session alone, or a stolen
+ * password alone, must not be enough to remove the second factor.
+ */
+exports.mfaDisable = async (req, res) => {
+  if (rejectInvalid(req, res)) return;
+  try {
+    const user = await User.findById(req.user.id).select(`+passwordHash ${MFA_SELECT}`);
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    if (!user.mfa || !user.mfa.enabled) {
+      return res.status(409).json({ message: 'Two-factor authentication is not on.' });
+    }
+
+    const { password, code } = req.body || {};
+    if (!user.passwordHash) {
+      return res.status(400).json({ message: 'Set a password first, then turn off two-factor authentication.' });
+    }
+    const { valid } = await verifyPassword(user.passwordHash, password || '');
+    if (!valid) return res.status(401).json({ message: 'Password is incorrect.' });
+
+    const result = await mfaService.disable(user, (account) => mfaService.verifyCode(account, code).then((r) => r.ok));
+    if (!result.ok) {
+      return res.status(401).json({ message: result.reason === 'unverified' ? MFA_CODE_INVALID : 'Could not turn off two-factor authentication.' });
+    }
+
+    await sessionService.revokeOtherSessions(req.user.id, req.session?.id, 'mfa_disabled');
+    exports.sendMfaChangedEmail(user, false).catch((err) => {
+      console.error(`[mfa] change notice FAILED: ${(err && err.message) || err}`);
+    });
+    return res.json({ success: true });
+  } catch (err) {
+    console.error('[mfa] disable failed:', (err && err.message) || err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+};
+
+/** POST /auth/mfa/backup-codes — replace the recovery codes. Needs a TOTP code. */
+exports.mfaBackupCodes = async (req, res) => {
+  if (rejectInvalid(req, res)) return;
+  try {
+    const user = await User.findById(req.user.id).select(MFA_SELECT);
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    const result = await mfaService.regenerateBackupCodes(user, req.body?.code);
+    if (!result.ok) {
+      return res.status(result.reason === 'disabled' ? 409 : 401).json({
+        message: result.reason === 'disabled' ? 'Two-factor authentication is not on.' : MFA_CODE_INVALID,
+      });
+    }
+    return res.json({ success: true, backupCodes: result.backupCodes });
+  } catch (err) {
+    console.error('[mfa] backup codes failed:', (err && err.message) || err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+};
+
+/** "Two-factor authentication was turned on/off" — the owner's only warning. */
+exports.sendMfaChangedEmail = async (user, enabled) => {
+  const { html, text } = templates.mfaChanged({ user, enabled, supportEmail: process.env.SUPPORT_EMAIL || '' });
+  return emailService.send({
+    to: user.email,
+    subject: enabled ? 'Two-factor authentication is on for your EventHub account' : 'Two-factor authentication was turned off',
+    html,
+    text,
+  });
+};
+
 // Forgot password -> generate OTP and send email (or send reset link)
 exports.requestPasswordReset = async (req, res) => {
+  const GENERIC = 'If the email exists, an OTP has been sent.';
   try {
-    const { email } = req.body;
+    const email = String(req.body?.email || '').toLowerCase().trim();
     if (!email) return res.status(400).json({ message: 'Email required' });
 
-    const user = await User.findOne({ email });
-    if (!user) return res.status(200).json({ message: 'If the email exists, an OTP has been sent.' }); // don't reveal existence
+    /* Per ACCOUNT, not per address: five reset codes an hour is plenty for a
+       person and useless for a mail cannon. Counted for addresses that do not
+       exist too, and answered identically, so the cap cannot be used to find
+       out who has an account. */
+    const budget = await accountThrottle.passwordResetRequest(email);
+    if (!budget.allowed) return res.status(200).json({ message: GENERIC });
 
-    const otp = generateOTP(6);
-    user.resetOtp = otp;
-    user.resetOtpExpires = new Date(Date.now() + OTP_TTL_MINUTES * 60 * 1000);
+    const user = await User.findOne({ email });
+    // don't reveal existence — and answer the same way when the last code was
+    // issued moments ago, so "forgot password" cannot be used as a mail cannon.
+    if (!user) return res.status(200).json({ message: GENERIC });
+    if (!recovery.canIssueOtp(user)) return res.status(200).json({ message: GENERIC });
+
+    const otp = recovery.issueOtp(user);
     await user.save();
 
     /* Deliberately NOT awaited.
@@ -264,14 +563,13 @@ exports.requestPasswordReset = async (req, res) => {
        response, so not awaiting loses nothing — but the rejection is handled
        explicitly so a failed send is logged instead of vanishing. */
     exports.sendResetOtpEmail(user, otp, OTP_TTL_MINUTES).catch((err) => {
-      console.error(
-        `[password-reset] OTP email FAILED for ${user.email}: ${(err && err.message) || err}`
-      );
+      // No address: a reset request is itself sensitive.
+      console.error(`[password-reset] code email FAILED: ${(err && err.message) || err}`);
     });
 
-    return res.json({ message: 'If the email exists, an OTP has been sent.' });
+    return res.json({ message: GENERIC });
   } catch (err) {
-    console.error(err);
+    console.error('[password-reset] request failed:', (err && err.message) || err);
     return res.status(500).json({ message: 'Server error' });
   }
 };
@@ -284,98 +582,264 @@ exports.sendResetOtpEmail = async (user, otp, ttlMinutes) => {
     html,
     text,
   });
-  console.log(`Password reset OTP email sent to ${user.email}`);
 };
 
 exports.verifyResetOtp = async (req, res) => {
+  const INVALID = recovery.GENERIC_CODE_ERROR;
   try {
-    const { email, otp } = req.body;
-    if (!email || !otp) return res.status(400).json({ message: 'Email and OTP required' });
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ message: INVALID, errors: errors.array() });
 
-    const user = await User.findOne({ email, resetOtp: otp });
-    if (!user) return res.status(400).json({ message: 'Invalid OTP' });
-    if (user.resetOtpExpires < Date.now()) return res.status(400).json({ message: 'OTP expired' });
+    const email = String(req.body?.email || '').toLowerCase().trim();
+    const otp = String(req.body?.otp || '').trim();
 
-    // success — return a temporary token to allow password reset (or allow reset directly)
-    const tempToken = generateToken(18);
-    // we can store temp token for short time or just allow direct reset; for simplicity, respond with a temp token
-    user.resetOtp = undefined;
-    user.resetOtpExpires = undefined;
-    user.passwordResetToken = tempToken;
-    user.passwordResetTokenExpires = new Date(Date.now() + 15 * 60 * 1000); // 15m
-    await user.save();
+    const user = await User.findOne({ email });
+    if (!user || !user.resetOtp) {
+      // Hash anyway: a caller must not learn from timing whether the account
+      // (or a live code) exists.
+      hashSecret(otp);
+      return res.status(400).json({ message: INVALID });
+    }
+    if (!(new Date(user.resetOtpExpires).getTime() > Date.now())) {
+      return res.status(400).json({ message: INVALID });
+    }
 
-    return res.json({ tempToken, message: 'OTP verified. Use tempToken to set new password.' });
+    /* Spend one guess, atomically. Reading the counter from the document and
+       incrementing it afterwards would let fifty parallel requests all see
+       "0 used" and each get a free guess; $inc + the returned value makes the
+       limit hold no matter how many arrive at once, and a document written
+       before the counter existed simply starts at 1. */
+    const spent = await User.findOneAndUpdate(
+      { _id: user._id, resetOtp: user.resetOtp },
+      { $inc: { resetOtpAttempts: 1 } },
+      { new: true, projection: { resetOtpAttempts: 1 } }
+    );
+    if (!spent) return res.status(400).json({ message: INVALID });
+
+    const verdict = recovery.evaluateOtp(user, otp, spent.resetOtpAttempts);
+    if (!verdict.ok) {
+      if (verdict.burn) {
+        // Out of guesses: destroy the code. The next one must be requested.
+        await User.updateOne(
+          { _id: user._id },
+          { $unset: { resetOtp: 1, resetOtpExpires: 1 }, $set: { resetOtpAttempts: 0, resetOtpIssuedAt: null } }
+        );
+      }
+      return res.status(400).json({ message: INVALID });
+    }
+
+    // success — a single-use token that allows the password to be set
+    const pending = {};
+    const tempToken = recovery.issueResetToken(pending);
+    const claimed = await User.updateOne(
+      { _id: user._id, resetOtp: user.resetOtp },
+      {
+        $set: {
+          passwordResetToken: pending.passwordResetToken,
+          passwordResetTokenExpires: pending.passwordResetTokenExpires,
+          resetOtpAttempts: 0,
+          resetOtpIssuedAt: null,
+        },
+        $unset: { resetOtp: 1, resetOtpExpires: 1 },
+      }
+    );
+    // A parallel request with the same correct code may have won the race.
+    if (claimed.modifiedCount !== 1) return res.status(400).json({ message: INVALID });
+
+    return res.json({ tempToken, message: 'Code verified. Use the token to set a new password.' });
   } catch (err) {
-    console.error(err);
+    console.error('[password-reset] code check failed:', (err && err.message) || err);
     return res.status(500).json({ message: 'Server error' });
   }
 };
 
 exports.resetPassword = async (req, res) => {
   try {
-    const { email, tempToken, newPassword, confirmPassword } = req.body;
-    
-    console.log("🔐 Reset password request:", { 
-      email, 
-      tempToken: tempToken ? "present" : "missing",
-      newPasswordLength: newPassword?.length 
-    });
-
-    if (!email || !tempToken || !newPassword) {
-      return res.status(400).json({ message: 'Missing required fields' });
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        message: 'Password must be at least 8 characters and include an uppercase letter, a lowercase letter, a number and a symbol.',
+        errors: errors.array(),
+      });
     }
+
+    const { email, tempToken, newPassword, confirmPassword } = req.body;
 
     if (newPassword !== confirmPassword) {
       return res.status(400).json({ message: 'Passwords do not match' });
     }
 
-    // Find user by email and tempToken (passwordResetToken)
-    const user = await User.findOne({ 
-      email, 
-      passwordResetToken: tempToken 
-    });
-    
-    console.log("🔐 User found for reset:", user ? user.email : "none");
-
-    if (!user) {
-      return res.status(400).json({ message: 'Invalid or expired token' });
+    const user = await User.findOne({ email: String(email).toLowerCase().trim() });
+    if (!user || !recovery.resetTokenIsValid(user, String(tempToken || ''))) {
+      return res.status(400).json({ message: RESET_ERROR });
     }
 
-    if (user.passwordResetTokenExpires < Date.now()) {
-      return res.status(400).json({ message: 'Token has expired' });
+    /* Spend the token before doing anything slow, and only once: two parallel
+       requests carrying the same token must not both reset the password. */
+    const consumed = await User.updateOne(
+      { _id: user._id, passwordResetToken: user.passwordResetToken },
+      { $unset: { passwordResetToken: 1, passwordResetTokenExpires: 1 } }
+    );
+    if (consumed.modifiedCount !== 1) {
+      return res.status(400).json({ message: RESET_ERROR });
     }
 
-    console.log("🔐 Token validation successful for:", user.email);
-
-    // Hash new password
-    const salt = await bcrypt.genSalt(10);
-    user.passwordHash = await bcrypt.hash(newPassword, salt);
-    
-    // Clear reset tokens
-    user.passwordResetToken = undefined;
-    user.passwordResetTokenExpires = undefined;
-    user.resetOtp = undefined;
-    user.resetOtpExpires = undefined;
-    
+    user.passwordHash = await hashPassword(newPassword);
+    recovery.clearResetToken(user);
+    recovery.clearOtp(user);
+    /* Whoever reset the password may not be whoever was signed in. Bumping the
+       version invalidates every access token already issued, and the session
+       service ends every refresh token — a stolen session does not survive a
+       password change. */
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
     await user.save();
+    await sessionService.revokeAllForUser(user._id, 'password_reset');
 
-    console.log("🔐 Password reset successful for:", user.email);
+    // Tell the account owner. Fire-and-forget: the password is already changed,
+    // and a mail outage must not turn a successful reset into a 500.
+    exports.sendPasswordChangedEmail(user).catch((err) => {
+      console.error(`[password-reset] change notice FAILED: ${(err && err.message) || err}`);
+    });
 
-    return res.json({ 
+    return res.json({
       success: true,
-      message: 'Password updated successfully' 
+      message: 'Password updated successfully'
     });
   } catch (err) {
-    console.error("❌ Reset password error:", err);
+    console.error('[password-reset] reset failed:', (err && err.message) || err);
     return res.status(500).json({ message: 'Server error during password reset' });
+  }
+};
+
+/** "Your password was changed" — the owner's only warning if it was not them. */
+exports.sendPasswordChangedEmail = async (user) => {
+  const { html, text } = templates.passwordChanged({ user, supportEmail: process.env.SUPPORT_EMAIL || '' });
+  return emailService.send({
+    to: user.email,
+    subject: "Your EventHub password was changed",
+    html,
+    text,
+  });
+};
+
+/** What a session records about the device it was started on. */
+function requestMeta(req) {
+  return { userAgent: req.headers?.['user-agent'] || '', ip: req.ip || req.socket?.remoteAddress || '' };
+}
+
+/**
+ * POST /auth/refresh — rotate the refresh cookie for a new access token.
+ * The cookie is the only credential here; requireSameOrigin protects the route.
+ */
+exports.refresh = async (req, res) => {
+  const presented = readRefreshCookie(req);
+  try {
+    const { accessToken, refreshToken } = await sessionService.rotateSession(presented, requestMeta(req));
+    setRefreshCookie(res, refreshToken);
+    return res.json({ success: true, token: accessToken, expiresIn: accessTokenSeconds() });
+  } catch (err) {
+    if (err instanceof sessionService.SessionError && err.code === 'REFRESH_SUPERSEDED') {
+      // Two tabs refreshed at once and this request carried the token the other
+      // one had just rotated. The cookie jar already holds its successor, so it
+      // must NOT be cleared here — that would log both tabs out.
+      const resumed = await sessionService.resumeSupersededSession(presented);
+      if (resumed) {
+        return res.json({ success: true, token: resumed.accessToken, expiresIn: accessTokenSeconds(), resumed: true });
+      }
+      return res.status(409).json({
+        success: false,
+        code: 'REFRESH_SUPERSEDED',
+        message: 'This refresh token was just rotated; retry with the newer one',
+      });
+    }
+    clearRefreshCookie(res);
+    if (err instanceof sessionService.SessionError) {
+      if (err.code === 'REFRESH_TOKEN_REUSE') {
+        console.warn('[auth] refresh token reuse detected — session family revoked');
+      }
+      return res.status(401).json({ success: false, code: err.code, message: err.message });
+    }
+    console.error('Refresh error:', err);
+    return res.status(500).json({ success: false, message: 'Server error' });
+  }
+};
+
+/** POST /auth/logout — end this device's session. Works with an expired access token. */
+exports.logout = async (req, res) => {
+  try {
+    const cookieToken = readRefreshCookie(req);
+    let revoked = false;
+    if (cookieToken) {
+      revoked = await sessionService.revokeByRefreshToken(cookieToken, 'logout');
+    } else {
+      // No cookie (API client, or it expired): fall back to the access token's session.
+      const bearer = req.headers.authorization?.split(' ')[1];
+      const verified = verifyAccessToken(bearer);
+      if (verified.ok && verified.payload.sid) {
+        revoked = await sessionService.revokeById(verified.payload.id, verified.payload.sid, 'logout');
+      }
+    }
+    clearRefreshCookie(res);
+    return res.json({ success: true, revoked });
+  } catch (err) {
+    clearRefreshCookie(res);
+    console.error('Logout error:', err);
+    return res.status(500).json({ success: false, message: 'Server error' });
+  }
+};
+
+/** POST /auth/logout-all — end every session of this account. */
+exports.logoutAll = async (req, res) => {
+  try {
+    const count = await sessionService.revokeAllForUser(req.user.id, 'logout_all');
+    // Also invalidates access tokens that were minted before this call.
+    await User.updateOne({ _id: req.user.id }, { $inc: { tokenVersion: 1 } });
+    clearRefreshCookie(res);
+    return res.json({ success: true, revoked: count });
+  } catch (err) {
+    console.error('Logout-all error:', err);
+    return res.status(500).json({ success: false, message: 'Server error' });
+  }
+};
+
+/** GET /auth/sessions — the devices currently signed in. */
+exports.listSessions = async (req, res) => {
+  try {
+    const sessions = await sessionService.listSessions(req.user.id);
+    return res.json({
+      success: true,
+      sessions: sessions.map((s) => ({
+        id: String(s._id),
+        userAgent: s.userAgent,
+        ip: s.ip,
+        createdAt: s.createdAt,
+        lastUsedAt: s.lastUsedAt,
+        expiresAt: s.expiresAt,
+        current: String(s._id) === String(req.user.sid),
+      })),
+    });
+  } catch (err) {
+    console.error('List sessions error:', err);
+    return res.status(500).json({ success: false, message: 'Server error' });
+  }
+};
+
+/** DELETE /auth/sessions/:id — sign a specific device out. */
+exports.revokeSession = async (req, res) => {
+  try {
+    const revoked = await sessionService.revokeById(req.user.id, req.params.id, 'revoked_by_user');
+    if (!revoked) return res.status(404).json({ success: false, message: 'Session not found' });
+    if (String(req.params.id) === String(req.user.sid)) clearRefreshCookie(res);
+    return res.json({ success: true, revoked: true });
+  } catch (err) {
+    console.error('Revoke session error:', err);
+    return res.status(500).json({ success: false, message: 'Server error' });
   }
 };
 
 exports.getProfile = async (req, res) => {
   try {
-    console.log("🔐 getProfile - User ID:", req.user.id); // Add this for debugging
-    const user = await User.findById(req.user.id).select('-passwordHash -resetOtp -passwordResetToken');
+    const user = await User.findById(req.user.id).select('-passwordHash -resetOtp -passwordResetToken -emailVerifyToken');
     if (!user) return res.status(404).json({ message: 'User not found' });
     
     /* Part 8 §56 — the client propagates identity (header, nav avatar, post
@@ -397,7 +861,8 @@ exports.getProfile = async (req, res) => {
         verified: user.verified,
         profile: user.profile,
         socialSettings: user.socialSettings,
-        emailVerified: user.emailVerified
+        emailVerified: user.emailVerified,
+        mfaEnabled: Boolean(user.mfa && user.mfa.enabled)
       }
     });
   } catch (err) {

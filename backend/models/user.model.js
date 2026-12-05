@@ -169,16 +169,50 @@ const userSchema = new mongoose.Schema({
   lastSeenAt: { type: Date, default: null },
 
   emailVerified: { type: Boolean, default: false },
+  // Holds a keyed DIGEST of the token in the verification link, never the token
+  // itself (utils/secret-hash.js). The field name is unchanged so no migration
+  // is needed; a value written in the clear by an older release still verifies.
   emailVerifyToken: { type: String },
   emailVerifyExpires: { type: Date },
 
   // Password reset fields
+  // resetOtp holds a keyed DIGEST of the six-digit code, not the code.
   resetOtp: { type: String },
   resetOtpExpires: { type: Date },
+  // Wrong guesses spent on the current code. At OTP_MAX_ATTEMPTS the code is
+  // destroyed. Missing on documents written before this field existed, which is
+  // why the controller counts with an atomic $inc rather than a range filter.
+  resetOtpAttempts: { type: Number, default: 0 },
+  // When the current code was issued — enforces the resend cooldown.
+  resetOtpIssuedAt: { type: Date, default: null },
   // NOTE: these two fields MUST exist in the schema — Mongoose strict mode
   // silently drops undeclared fields, which previously broke password reset.
+  // passwordResetToken likewise holds a digest of the single-use token.
   passwordResetToken: { type: String },
   passwordResetTokenExpires: { type: Date },
+
+  // ── Multi-factor authentication (TOTP, RFC 6238) ──────────────
+  // `enabled` is readable everywhere (the admin and organizer gates need it).
+  // Everything else is excluded from queries by default: the secret is a
+  // credential, and the recovery codes are digests that no caller needs.
+  mfa: {
+    enabled: { type: Boolean, default: false },
+    enabledAt: { type: Date, default: null },
+    // Sealed with AES-256-GCM (utils/secret-box.js) — never stored in the clear.
+    secret: { type: String, select: false },
+    // The secret being enrolled, until the user proves a code from it.
+    pendingSecret: { type: String, select: false },
+    pendingExpires: { type: Date, select: false },
+    // Keyed digests of the single-use recovery codes.
+    backupCodes: {
+      type: [{ hash: { type: String, required: true }, usedAt: { type: Date, default: null } }],
+      default: [],
+      select: false,
+    },
+    // Last accepted time step: a code from this step or an earlier one is a
+    // replay and is refused.
+    lastStep: { type: Number, default: 0, select: false },
+  },
 
   // ── Onboarding (User onboarding & profile personalization) ──
   ageConfirmed: { type: Boolean, default: false },

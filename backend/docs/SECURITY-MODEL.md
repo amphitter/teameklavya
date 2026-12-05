@@ -239,12 +239,24 @@ recorded so the decision is revisited rather than forgotten.
 
 ### Token handling
 
-Because there is no HttpOnly cookie, the token is readable by JavaScript, which
-makes **XSS the primary session-stealing risk** and raises the importance of
-§27 (frontend security) correspondingly. The mitigations are:
+The session is split in two. The **access token** (15 minutes, `ACCESS_TOKEN_TTL`)
+is a JWT the page keeps in memory only — never in `localStorage`, so it does not
+survive a reload and cannot be read by script that runs later. The **refresh
+token** (30 days, `REFRESH_TOKEN_TTL_DAYS`) is an opaque random value in an
+HttpOnly cookie scoped to `/api/auth`; the server stores only its SHA-256 hash
+and rotates it on every use. The mitigations are:
 
-- **Short expiry.** `JWT_EXPIRES_IN` bounds the window in which a stolen token
-  is useful.
+- **Short expiry.** `ACCESS_TOKEN_TTL` bounds the window in which a stolen
+  access token is useful; the long-lived credential is not readable by script.
+- **Rotation with reuse detection.** Presenting a refresh token that was
+  already rotated (outside the `REFRESH_ROTATION_GRACE_MS` race window) revokes
+  the whole token family and bumps `tokenVersion`, so a stolen refresh token
+  cannot outlive its first use.
+- **Per-device revocation.** Every access token names its session (`sid`);
+  `logout`, `logout-all` and `DELETE /auth/sessions/:id` end sessions on the
+  server, and both the HTTP and Socket.IO guards re-check the session.
+- **CSRF.** The cookie is `SameSite=Lax` by default, and the routes that accept
+  it require `X-Requested-With: XMLHttpRequest` plus an allow-listed `Origin`.
 - **Never in a URL.** Tokens travel in a header, never in a query string, where
   they would land in access logs, `Referer` headers and browser history.
 - **Never logged.** A login failure logs *that* it failed and why, never the
@@ -260,9 +272,73 @@ makes **XSS the primary session-stealing risk** and raises the importance of
 - Unverified and suspended accounts are rejected with distinct statuses.
 - Repeated failures are rate-limited (§29).
 
+### The second factor
+
+TOTP (RFC 6238), six digits, 30-second steps, one step of drift either side.
+
+- **A password is not a session.** On an account with MFA, `POST /auth/login`
+  (and the Google exchange) answers with a five-minute challenge, not a token
+  and not a refresh cookie. `POST /auth/mfa/login` spends the challenge and
+  creates the session.
+- **A challenge is a row, not a token.** `models/mfaChallenge.model.js` — five
+  wrong guesses are counted against the challenge itself and it is deleted;
+  a JWT could not be counted or revoked.
+- **A code is single-use.** The accepted time step is claimed with one atomic
+  update (`mfa.lastStep < step`), so parallel answers cannot both win, and a
+  code seen over a shoulder cannot be replayed inside its window.
+- **At rest.** The shared secret is sealed with AES-256-GCM under a key from
+  the environment; the recovery codes are keyed digests. A database dump
+  yields neither. Losing the key means every enrolled user sets MFA up again.
+- **What it protects.** An enrolled account's privileged actions — the admin
+  API, moderation, event deletion, every event-management route (the
+  registration export included) and every live-session control — require a
+  session that answered the second factor. `session.mfaVerifiedAt` decides;
+  the `amr` claim in the access token is informational.
+- **Enrolment is opt-in** until `MFA_REQUIRE_PRIVILEGED=1`. Enrolling ends
+  every other session, because those were created under the old rules.
+- **Break-glass.** An admin with a verified session can clear another user's
+  second factor (audited, sessions ended, owner e-mailed). If the only admin
+  is the locked-out one, `MFA_RESET_EMAIL=… node scripts/reset-mfa.js` does it
+  from the server — which needs infrastructure access, not just a password.
+
+### Throttling, by account as well as by address
+
+The HTTP limiters count by address. That leaves two holes: an attacker who
+rotates addresses gets a fresh budget for every guess against one account, and
+a campus behind one NAT shares one budget, so one person guessing passwords
+can lock out everyone else in the building. `services/account-throttle.service.js`
+counts by account on the same sliding window:
+
+- eight failed sign-ins per account per 15 minutes (`LOGIN_ACCOUNT_MAX_FAILURES`);
+- five reset-code requests per account per hour (`RESET_ACCOUNT_MAX_REQUESTS`);
+- the key is a SHA-256 of the address, and the counter runs for addresses that
+  do not exist too, so the refusal is identical either way and cannot be used
+  to find out who has an account;
+- the count is taken before the password is verified, so a throttled account
+  costs no Argon2 time — otherwise locking an account out would be a cheap way
+  to burn the server's CPU;
+- a correct password clears it.
+
+Like the HTTP limiters it fails open if the backend is unreachable: a limiter
+outage that blocks every sign-in is worse than a few minutes without this one.
+
+### New-device alerts
+
+Every other control here assumes the person holding the session is the
+account's owner; a stolen password defeats all of them silently. The first
+time a browser an account has not used before signs in, the owner's e-mail
+address gets the device, the address, the time and a link to reset the
+password. "New" means a new user-agent — a known browser on another network
+is not reported (phones change networks constantly), unless
+`SIGNIN_ALERT_ON_NEW_IP=true`. A new account's first sign-in is not reported,
+and an account gets at most `SIGNIN_ALERT_MAX_PER_HOUR` alerts an hour. Only
+the network of an address is stored (IPv4 /24, IPv6 /48), never the address.
+The alert never blocks a sign-in.
+
 ### What is never logged
 
-Passwords, OTPs, tokens and reset links.
+Passwords, OTPs, TOTP secrets, recovery codes, challenge tokens, tokens and
+reset links.
 ## 7. Error handling
 
 No infrastructure detail reaches a user. A user sees a stable error code and a

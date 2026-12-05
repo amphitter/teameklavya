@@ -12,14 +12,18 @@
 const express = require("express");
 const router = express.Router();
 const { requireAuth, requireAdmin } = require("../middleware/auth.middleware");
+const { requireMfaIfPrivileged } = require("../services/privileged-access.service");
+
+// Suspending an account is not undoable by the person it was done to.
+const adminGuard = [requireAuth, requireAdmin, requireMfaIfPrivileged()];
 const moderationController = require("../controllers/moderation.controller");
 
 router.post("/reports", requireAuth, moderationController.createReport);
-router.get("/reports", requireAuth, requireAdmin, moderationController.getReports);
+router.get("/reports", ...adminGuard, moderationController.getReports);
 router.get("/my-reports", requireAuth, moderationController.getMyReports);
-router.post("/reports/:id/resolve", requireAuth, requireAdmin, moderationController.resolveReport);
-router.post("/suspend-user", requireAuth, requireAdmin, moderationController.suspendUser);
-router.post("/unsuspend-user", requireAuth, requireAdmin, moderationController.unsuspendUser);
-router.get("/stats", requireAuth, requireAdmin, moderationController.getStats);
+router.post("/reports/:id/resolve", ...adminGuard, moderationController.resolveReport);
+router.post("/suspend-user", ...adminGuard, moderationController.suspendUser);
+router.post("/unsuspend-user", ...adminGuard, moderationController.unsuspendUser);
+router.get("/stats", ...adminGuard, moderationController.getStats);
 
 module.exports = router;

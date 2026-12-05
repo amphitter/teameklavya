@@ -1,8 +1,10 @@
-const jwt = require("jsonwebtoken");
 const User = require("../models/user.model");
+const { verifyAccessToken } = require("../utils/tokens");
+const { isSessionActive, sessionAuthState } = require("../services/session.service");
 const Event = require("../models/event.model");
 const eventPermissions = require("../services/event-permissions.service");
 const { ERROR_CODES } = require("../utils/app-error");
+const { evaluateAccess, refusal } = require("../services/privileged-access.service");
 
 function errBody(code, message, extra = {}) {
   return { success: false, message, error: { code, message }, ...extra };
@@ -46,11 +48,25 @@ exports.requireAuth = async (req, res, next) => {
       return res.status(401).json(errBody(ERROR_CODES.AUTH_REQUIRED, "Authentication required"));
     }
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    // Only short-lived access tokens minted for a session are accepted here;
+    // OAuth exchange codes, refresh tokens and pre-session tokens are not.
+    const verified = verifyAccessToken(token);
+    if (!verified.ok) {
+      const message = verified.reason === "expired" ? "Session expired, please log in again" : "Invalid token";
+      return res.status(401).json(errBody(ERROR_CODES.AUTH_REQUIRED, message));
+    }
+    const decoded = verified.payload;
 
-    // Reject short-lived OAuth exchange codes being used as session tokens
-    if (decoded.purpose && decoded.purpose !== "auth") {
-      return res.status(401).json(errBody(ERROR_CODES.AUTH_REQUIRED, "Invalid token type"));
+    // Per-device revocation: the session the token was minted for must still be
+    // alive. The same read says whether it answered a second factor, which the
+    // privileged-access gate needs — the session row, not the token, decides.
+    let mfaVerified = false;
+    if (decoded.sid) {
+      const state = await sessionAuthState(decoded.sid);
+      if (!state.active) {
+        return res.status(401).json(errBody(ERROR_CODES.AUTH_REQUIRED, "Session revoked, please log in again"));
+      }
+      mfaVerified = state.mfaVerified;
     }
 
     // Moderation (Part 3, Phase 10 + Trust & Safety): suspended/banned accounts blocked server-side
@@ -81,6 +97,7 @@ exports.requireAuth = async (req, res, next) => {
     }
 
     req.user = decoded;
+    req.session = { id: decoded.sid || null, mfaVerified };
     next();
   } catch (error) {
     const message =
@@ -115,8 +132,10 @@ exports.optionalUser = async (req, _res, next) => {
   try {
     const token = req.headers.authorization?.split(" ")[1];
     if (!token) return next();
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    if (decoded.purpose && decoded.purpose !== "auth") return next();
+    const verified = verifyAccessToken(token);
+    if (!verified.ok) return next();
+    const decoded = verified.payload;
+    if (decoded.sid && !(await isSessionActive(decoded.sid))) return next();
     req.user = decoded;
   } catch (_error) {
     // Invalid/expired token on a public route → continue anonymously
@@ -142,6 +161,14 @@ exports.requireEventManager = async (req, res, next) => {
     if (!event) return res.status(404).json(errBody(ERROR_CODES.NOT_FOUND, "Event not found"));
     if (!(await eventPermissions.canManageEvent(req.user, event))) {
       return res.status(403).json(errBody(ERROR_CODES.FORBIDDEN, "You can't manage this event"));
+    }
+    // An organizer who has switched MFA on manages events only from a session
+    // that answered the second factor. The same guard covers the registration
+    // export, the ticket settings and everything else behind this middleware.
+    const verdict = await evaluateAccess(req.user.id, Boolean(req.session?.mfaVerified));
+    if (!verdict.allowed) {
+      const { message, mfaEnrolled } = refusal(verdict);
+      return res.status(403).json(errBody("MFA_REQUIRED", message, { mfaRequired: true, mfaEnrolled }));
     }
     req.managedEvent = event;
     next();

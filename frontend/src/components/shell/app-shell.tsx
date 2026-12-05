@@ -49,6 +49,7 @@ import { ComposerProvider, useComposer } from "@/components/post/composer-provid
 import { MessagesNavLink } from "@/components/shell/messages-link";
 import { UserAvatar } from "@/components/user-avatar";
 import { api } from "@/utils/api";
+import { useSignedIn } from "@/utils/session";
 
 /* ──────────────────────────────────────────────────────────
    EventHub social application shell
@@ -203,9 +204,10 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
   // Communities = organizations the user follows (real follows only).
   // Keyed on the user id only: this list does not change between routes, and
   // refetching it on every navigation was one wasted request per page view.
+  const signedIn = useSignedIn();
+
   useEffect(() => {
-    const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
-    if (!token) {
+    if (!signedIn) {
       setCommunities([]);
       return;
     }
@@ -213,7 +215,7 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
       .get("/organizations/mine/followed")
       .then((res) => setCommunities(res.data?.organizations || []))
       .catch(() => setCommunities([]));
-  }, [user?._id]);
+  }, [user?._id, signedIn]);
 
   const handleCreateEvent = () => {
     if (!role) {

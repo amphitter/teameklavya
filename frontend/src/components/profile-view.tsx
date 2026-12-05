@@ -24,6 +24,7 @@ import { getImageUrl, cloudinaryUrl } from "@/utils/image";
 import { UserAvatar } from "@/components/user-avatar";
 import { EditProfileSheet } from "@/components/profile/edit-profile-sheet";
 import { updateSessionUser } from "@/components/shell/use-session-user";
+import { clearSession, endSession, useSessionResolved, useSignedIn } from "@/utils/session";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -118,9 +119,12 @@ export default function ProfileView() {
 
   const [ticketModal, setTicketModal] = useState<UserTicket | null>(null);
 
+  const signedIn = useSignedIn();
+  const sessionResolved = useSessionResolved();
+
   useEffect(() => {
-    const token = localStorage.getItem("token");
-    if (!token) {
+    if (!sessionResolved) return;
+    if (!signedIn) {
       router.replace("/login?returnUrl=%2Fuser%2Fprofile");
       return;
     }
@@ -143,9 +147,7 @@ export default function ProfileView() {
         ]);
         const userFromCache = (meData as any)?.user || meData;
         if (!userFromCache?._id && !userFromCache?.id) {
-          localStorage.removeItem("token");
-          localStorage.removeItem("role");
-          localStorage.removeItem("user");
+          clearSession();
           router.replace("/login");
           return;
         }
@@ -159,7 +161,7 @@ export default function ProfileView() {
         setLoading(false);
       }
     })();
-  }, [router]);
+  }, [router, signedIn, sessionResolved]);
 
   const ticketByEvent = useMemo(() => {
     const map = new Map<string, UserTicket>();
@@ -173,9 +175,7 @@ export default function ProfileView() {
 
 
   const handleLogout = () => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("role");
-    localStorage.removeItem("user");
+    void endSession();
     toast.success("Logged out");
     router.push("/");
     router.refresh();

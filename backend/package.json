@@ -80,7 +80,11 @@
     "test:login-security-flow": "node tests/login-security-flow.selftest.js",
     "test:image-metadata": "node tests/image-metadata.selftest.js",
     "test:oauth-state": "node tests/oauth-state.selftest.js",
-    "test:edge-security": "node tests/edge-security.selftest.js"
+    "test:edge-security": "node tests/edge-security.selftest.js",
+    "check:syntax": "node scripts/syntax-check.js",
+    "test:ci": "node tests/domain-config.selftest.js && node tests/registration-export.selftest.js && node tests/email-smtp.selftest.js && node tests/password-hash.selftest.js && node tests/session-security.selftest.js && node tests/account-recovery.selftest.js && node tests/auth-recovery-flow.selftest.js && node tests/mfa.selftest.js && node tests/mfa-flow.selftest.js && node tests/login-security.selftest.js && node tests/login-security-flow.selftest.js && node tests/image-metadata.selftest.js && node tests/oauth-state.selftest.js && node tests/edge-security.selftest.js && node tests/platform.selftest.js && node tests/phase2.selftest.js && node tests/production-fix.selftest.js && node tests/phase12-event-regression.selftest.js",
+    "test:legacy": "node scripts/run-suites.js --keep-going tests/phase5.selftest.js tests/phase12.selftest.js",
+    "test:db": "node scripts/run-suites.js --keep-going tests/phase3.selftest.js tests/organization-rbac.e2e.js tests/event-owner-rbac.e2e.js tests/phase11-direct-api-security.e2e.js tests/phase13.selftest.js"
   },
   "keywords": [],
   "author": "",

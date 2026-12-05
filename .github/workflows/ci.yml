@@ -1,0 +1,126 @@
+name: CI
+
+# Every push to main and every pull request. Nothing here needs a secret: the
+# suites run without a database, and the build needs no environment variables
+# (the app falls back to its production origins — see frontend/.env.example).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the run that is still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend — no-database suites
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # The no-database suites never start MongoDB; do not let the install
+      # script download a 100 MB binary they will not use.
+      MONGOMS_DISABLE_POSTINSTALL: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - name: Secret scan
+        run: npm run scan-secrets
+      - name: Every file parses
+        run: npm run check:syntax
+      - name: Tests
+        run: npm run test:ci
+      - name: Dependency advisories (high and above)
+        run: npm audit --audit-level=high
+
+  frontend:
+    name: Frontend — types, tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Types, parse gate, unit tests
+        run: npm run test:ci
+      - name: Production build
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+      # The unit tests check the policy that is built; this checks the policy
+      # that is served, against every page it is served with.
+      - name: Every served page matches its Content-Security-Policy
+        run: npm run verify:csp
+      - name: Dependency advisories (high and above)
+        run: npm audit --audit-level=high
+
+  legacy-gates:
+    name: Legacy gates — report only
+    # phase5 and phase12 already fail on main (6 and 3 checks, unrelated to
+    # any recent change). They are run here so a NEW failure is visible in the
+    # run summary, without turning every pull request red until they are fixed.
+    # Because the job still passes, scripts/run-suites.js writes the result to
+    # the run's summary page, where it is actually read.
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      MONGOMS_DISABLE_POSTINSTALL: "1"
+      SUITES_TITLE: "Legacy gates — report only"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - name: phase5 + phase12
+        run: npm run test:legacy
+
+  database-suites:
+    name: Database suites — report only
+    # These boot the real server against an in-memory MongoDB (downloaded on
+    # first use) and attack it. They have never run in CI, so they are reported
+    # rather than enforced until they are green — the testing stage owns that.
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      SUITES_TITLE: "Database suites — report only"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - name: Role and authorization suites
+        run: npm run test:db

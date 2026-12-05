@@ -30,14 +30,14 @@ backend test files, 8 frontend test files, 0 CI workflows; `npm audit` backend
 
 | ID | Task | Status | Notes |
 | --- | --- | --- | --- |
-| B1 | Dependency advisories | DONE | backend 21 → 0; frontend 14 → 1 (`tar`, install-time, accepted). nodemailer 10.6.3, ws 8.23.1, Next 15.5.29, sharp 0.35.6. New `tests/email-smtp.selftest.js` (4 checks) proves the SMTP path and recipient-injection fix |
+| B1 | Dependency advisories | DONE | backend 21 → 0; frontend 14 → 1 (`tar`, install-time, accepted at the time; pinned to 8.1.3 in B8, now 0). nodemailer 10.6.3, ws 8.23.1, Next 15.5.29, sharp 0.35.6. New `tests/email-smtp.selftest.js` (4 checks) proves the SMTP path and recipient-injection fix |
 | B2 | Argon2id | DONE | `utils/password.js` (Argon2id 19 MiB / t=2 / p=1; bcrypt verified and re-hashed on sign-in; unknown e-mail burns time). `tests/password-hash.selftest.js` 7/0. Commit `007ea98` |
 | B3 | Sessions, refresh rotation, cookies, CSRF | DONE | Backend session service + routes; frontend migrated off `localStorage["token"]`. `tests/session-security.selftest.js` 19/0, `frontend/tests/session.test.js` 27/0, `tsc` 0, parse gate 225, `next build` OK. **Not verified:** database-backed integration and a real HTTP/browser run (sandbox limits) |
 | B4 | OTP / reset / verification hardening | DONE | Codes, reset tokens and verification tokens stored as keyed digests; 5 guesses per code (atomic); 60 s resend cooldown; generic answers; single-use reset token; a reset revokes every session and notifies the owner. `tests/account-recovery.selftest.js` 20/0, `tests/auth-recovery-flow.selftest.js` 17/0 (real routes, in-memory doubles). **Not verified:** against MongoDB |
 | B5 | MFA (TOTP) | DONE | RFC 6238 second factor: sealed secret, single-use codes, 10 recovery codes, five-guess sign-in challenge, enrolment ends other sessions, privileged-access gate (admin API, moderation, event management, registration export, live controls over HTTP and Socket.IO), Google sign-in cannot bypass it, admin reset + CLI break-glass. Opt-in until `MFA_REQUIRE_PRIVILEGED=1`. `tests/mfa.selftest.js` 33/0, `tests/mfa-flow.selftest.js` 29/0. Frontend: settings section, login code step, OAuth callback. **Not verified:** against MongoDB, or in a browser |
 | B6 | Account throttling, sign-in alerts | DONE | Sign-in counted per account (hash of the address; 8 failures / 15 min; a success clears it; identical answer for an unknown address) and reset codes capped per account (5/hour). New-device e-mail alert with a 3/hour budget; only the network of an address is stored. `tests/login-security.selftest.js` 17/0, `tests/login-security-flow.selftest.js` 14/0. **Not verified:** against MongoDB or Redis, or in a browser |
 | B7 | Headers, OAuth state, rate-limit switch, EXIF, IPv6 key | DONE | Enforced nonce CSP + HSTS/frame/referrer/permissions headers on the frontend, `default-src 'none'` on the API; Google `state` + a dedicated audience for the exchange code; `RATE_LIMIT_DISABLED` ignored in production; lossless EXIF/XMP stripping; one IPv6-safe network key for every limiter, socket cap and restriction. `tests/image-metadata.selftest.js` 25/0, `tests/oauth-state.selftest.js` 16/0, `tests/edge-security.selftest.js` 14/0, `frontend/tests/security-headers.test.js` 16/0. **Not verified:** in a real browser, against MongoDB or Redis |
-| B8 | CI pipeline | NOT STARTED | |
+| B8 | CI pipeline | DONE | `.github/workflows/ci.yml` on every push to `main` and every pull request, no secrets. Blocking: backend secret scan, parse gate (306 files), 18 no-database suites, `npm audit` at high and above; frontend `tsc`, parse gate (228 files), six unit suites, production build, audit. Report-only until green: legacy gates (phase5, phase12) and the database suites. Frontend `tar` pinned to 8.1.3, so `npm audit` is 0 / 0 |
 | B9 | Authorization regression tests | NOT STARTED | |
 
 ## Stage C — UI/UX
@@ -223,7 +223,31 @@ without the query string.
 - `utils/ip-key.js` — the /56 network key, used by every limiter, socket cap
   and IP restriction.
 
+### B8 — what changed (continuous integration)
+
+- `.github/workflows/ci.yml` — four jobs, no secrets required. The two that
+  block a pull request are the backend gate (secret scan, every file parses,
+  18 no-database suites, `npm audit` at high and above) and the frontend gate
+  (types, parse gate, six unit suites, a production build, audit).
+- `backend/scripts/syntax-check.js` — `node --check` over all 306 backend
+  files. A file that does not parse takes the server down at require() time;
+  this catches it before any suite runs and needs nothing but Node.
+- `backend/scripts/run-suites.js` — runs suites one after another and prints
+  one line each; with `--keep-going` it runs all of them and exits non-zero if
+  any failed. `npm run test:legacy` (phase5, phase12 — 6 and 3 failures that
+  already exist on `main`) and `npm run test:db` (five suites that boot the
+  real server against an in-memory MongoDB) use it. Both run in CI as
+  `continue-on-error` jobs, so a new failure is visible without turning every
+  pull request red until the suites are green. Stage G makes them blocking.
+- `frontend/package.json` — `tar` 8.1.3 via an override. It is reached only
+  through `@tailwindcss/oxide` at install time, and the advisories concern
+  untrusted archives, so the earlier decision was to accept it; but the fix
+  is a major that `@tailwindcss/oxide` does not depend on, the pinned tree
+  installs from a clean lockfile, the frontend build is unchanged, and
+  `npm audit` is now 0 for both projects. The accepted-risk entry is removed.
+- `npm run test:ci` in both packages is exactly what CI runs, so it can be
+  reproduced with one command.
+
 ## Next step
 
-Start **B8** (continuous integration), then B9 (authorization regression
-tests).
+Start **B9** (authorization regression tests).

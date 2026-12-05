@@ -30,7 +30,7 @@ backend test files, 8 frontend test files, 0 CI workflows; `npm audit` backend
 
 | ID | Task | Status | Notes |
 | --- | --- | --- | --- |
-| B1 | Dependency advisories | NOT STARTED | |
+| B1 | Dependency advisories | DONE | backend 21 → 0; frontend 14 → 1 (`tar`, install-time, accepted). nodemailer 10.6.3, ws 8.23.1, Next 15.5.29, sharp 0.35.6. New `tests/email-smtp.selftest.js` (4 checks) proves the SMTP path and recipient-injection fix |
 | B2 | Argon2id | NOT STARTED | |
 | B3 | Sessions, refresh rotation, cookies, CSRF | NOT STARTED | |
 | B4 | OTP / reset / verification hardening | NOT STARTED | |
@@ -93,4 +93,4 @@ backend test files, 8 frontend test files, 0 CI workflows; `npm audit` backend
 
 ## Next step
 
-Start **B1** (dependency advisories), then B2 → B3 → B4 → B5 → B6 → B7 → B8 → B9.
+Start **B2** (Argon2id), then B3 → B4 → B5 → B6 → B7 → B8 → B9.

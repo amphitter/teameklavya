@@ -3,6 +3,7 @@ import { Inter } from "next/font/google";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { Toaster } from "sonner";
 import Script from "next/script";
+import { headers } from "next/headers";
 import { SITE_URL } from "@/config/urls";
 import "./globals.css";
 
@@ -95,7 +96,17 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  /* Reading a request header opts every page out of prerendering. That is what
+     lets the middleware put a nonce on the inline scripts Next.js renders: a
+     prerendered page was rendered before any nonce existed, and under an
+     enforced policy it would not run a line of its own code.
+
+     This is done for every production build, whatever CSP_MODE says at
+     runtime, so a page can never be served from a prerender that was built
+     under a different mode. Development renders per request anyway. */
+  const nonce = process.env.NODE_ENV === "production" ? (await headers()).get("x-nonce") : null;
+
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
@@ -138,7 +149,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           }}
         />
         {/* PWA service worker registration for offline QR */}
-        <Script id="sw-register" strategy="afterInteractive">
+        {/* next/script inserts an inline script into the page after hydration.
+            Unlike the scripts Next.js renders itself, it does not pick the
+            nonce up on its own — so it is passed here. Without it the policy
+            would block this script and the service worker would never
+            register. */}
+        <Script id="sw-register" strategy="afterInteractive" nonce={nonce ?? undefined}>
           {`if('serviceWorker' in navigator){window.addEventListener('load',()=>{navigator.serviceWorker.register('/sw.js').catch(()=>{});});}`}
         </Script>
       </body>

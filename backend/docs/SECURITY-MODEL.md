@@ -335,6 +335,37 @@ and an account gets at most `SIGNIN_ALERT_MAX_PER_HOUR` alerts an hour. Only
 the network of an address is stored (IPv4 /24, IPv6 /48), never the address.
 The alert never blocks a sign-in.
 
+### Headers, and what a page may run
+
+The frontend sends a Content-Security-Policy enforced with a per-request
+nonce. A page may run its own bundles and the inline scripts Next.js renders
+(which carry the nonce) — nothing else. That is the point of the nonce: an
+injected `<script>`, an `onerror=` attribute and a `javascript:` URL all lack
+one, so none of them runs. Everything else is closed too: `object-src 'none'`,
+`base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'self'`, and
+connections only to the app itself and the API (HTTP and WebSocket), so a
+script that did run has nowhere to send data.
+
+A nonce can only be put on a script while the page is being rendered, so pages
+are rendered per request rather than prerendered. That is the cost; the
+alternative (`'unsafe-inline'`) would allow exactly the injection the policy
+exists to stop. `CSP_MODE=report-only` sends the same policy without blocking
+anything, `CSP_MODE=off` removes it, and `ALLOW_FRAMING=1` allows embedding
+for a preview shown inside another page.
+
+The API origin answers with `default-src 'none'`. It serves data, never a
+page; if anything ever makes a browser render a document there, that document
+can load nothing.
+
+### Metadata in uploads
+
+Every image is stripped of its metadata before it reaches a storage provider:
+EXIF (place, time, device, owner), XMP, comments, and anything appended after
+the end of the image. The removal is structural — the compressed pixels are
+copied through untouched, so the picture is not re-encoded. A file whose
+structure cannot be walked end to end is refused, because a file we cannot
+read is a file we cannot vouch for.
+
 ### What is never logged
 
 Passwords, OTPs, TOTP secrets, recovery codes, challenge tokens, tokens and

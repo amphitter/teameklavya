@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { framingAllowed, securityHeaders } from "./src/lib/security-headers";
 
 /**
  * Part 5, Phase 4 (§19, §49) — image + asset delivery configuration.
@@ -48,6 +49,13 @@ const nextConfig: NextConfig = {
 
   // §49 — skip the X-Powered-By header (small payload win + less fingerprinting).
   poweredByHeader: false,
+
+  /* Security headers that are the same for every response — pages, API routes
+     and static files alike. The Content-Security-Policy is NOT here: it is
+     per-request (a nonce), and src/middleware.ts sets it for pages. */
+  async headers() {
+    return [{ source: "/(.*)", headers: securityHeaders({ allowFraming: framingAllowed() }) }];
+  },
 
   // §49 — tree-shake large icon/animation barrels that would otherwise pull
   // thousands of unused modules into the client bundle.

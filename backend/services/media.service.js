@@ -16,6 +16,8 @@
  *          `scripts/media-sweeper.js` instead of leaking forever.
  *   • §62  magic-byte validation — the browser-supplied MIME type is not
  *          trusted; the real file signature must agree.
+ *   • SEC-16  EXIF/XMP/comment metadata is removed from every image before
+ *          it reaches a storage provider (utils/image-metadata.js).
  *
  * Env vars (backend only — secrets never reach the browser):
  *   CLOUDINARY_CLOUD_NAME / CLOUDINARY_API_KEY / CLOUDINARY_API_SECRET
@@ -32,7 +34,8 @@ const {
   sniffMime,
 } = require("./storage.provider");
 
-const { StorageUploadError } = require("../utils/app-error");
+const { StorageUploadError, StorageNotConfiguredError } = require("../utils/app-error");
+const { stripImageMetadata, ImageMetadataError } = require("../utils/image-metadata");
 const metrics = require("./metrics.service");
 
 const MediaAsset = require("../models/mediaAsset.model");
@@ -341,9 +344,26 @@ async function uploadImage({
     throw err;
   }
 
+  // Nothing leaves this process until the metadata is gone — not the storage
+  // provider, not a CDN's cache. A file we cannot parse is refused: we would
+  // have no way to know what it is carrying.
+  let clean;
+  try {
+    clean = stripImageMetadata(buffer);
+  } catch (error) {
+    if (error instanceof ImageMetadataError) {
+      const err = new Error("The image could not be read — please try another file");
+      err.status = 400;
+      throw err;
+    }
+    throw error;
+  }
+
+  if (!provider.isConfigured()) throw new StorageNotConfiguredError();
+
   let result;
   try {
-    result = await provider.upload({ buffer, mimetype, folder, publicId });
+    result = await provider.upload({ buffer: clean.buffer, mimetype, folder, publicId });
   } catch (error) {
     console.error(`[media] upload failed (${provider.name}):`, error?.message || error);
     metrics.recordUploadFailure();
@@ -360,7 +380,7 @@ async function uploadImage({
       folder,
       purpose,
       url: result.url,
-      bytes: result.bytes || buffer.length,
+      bytes: result.bytes || clean.buffer.length,
       uploadedBy: uploadedBy || null,
       status: "pending",
       // Reclaim anything still unattached after 24h.

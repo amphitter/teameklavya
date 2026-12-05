@@ -8,6 +8,7 @@
 const { IpRestriction } = require("../models/ipRestriction.model");
 const { ModerationAuditLog } = require("../models/moderationAuditLog.model");
 const { rateLimitBackend } = require("../providers/redis/sliding-window.store");
+const { ipKey } = require("../utils/ip-key");
 
 // In-memory fallback for abuse counters when Redis not available
 const memoryCounters = new Map();
@@ -17,6 +18,15 @@ function getClientIp(req) {
   // Never blindly trust X-Forwarded-For from client
   const ip = req.ip || (req.socket && req.socket.remoteAddress) || "unknown";
   return ip;
+}
+
+/**
+ * The network a request counts against. For IPv4 this is the address; for
+ * IPv6 it is the /56 the address belongs to, so rotating through the addresses
+ * of one connection does not reset a counter or escape a restriction.
+ */
+function getClientNetwork(req) {
+  return ipKey(getClientIp(req));
 }
 
 async function incrementCounter(key, windowMs = 60 * 60 * 1000) {
@@ -45,7 +55,7 @@ async function incrementCounter(key, windowMs = 60 * 60 * 1000) {
 }
 
 async function checkAbuse({ ip, userId, action, limit, windowMs }) {
-  const key = `${action}:${ip}:${userId || "anon"}`;
+  const key = `${action}:${ipKey(ip)}:${userId || "anon"}`;
   const count = await incrementCounter(key, windowMs);
   return { count, exceeded: count > limit, limit };
 }
@@ -53,8 +63,13 @@ async function checkAbuse({ ip, userId, action, limit, windowMs }) {
 // IP restriction management
 async function createIpRestriction({ ip, reason, source = "auto", category = "abuse", expiresInMs = 24 * 60 * 60 * 1000, createdBy = null, metadata = {}, relatedUser = null }) {
   const expiresAt = new Date(Date.now() + expiresInMs);
+  // A single IPv6 address is restricted together with its /56 — the same unit
+  // the limiters count — or the restriction would not survive the next
+  // connection from the same line. CIDR input is stored as given.
+  const network = String(ip).includes("/") ? null : ipKey(ip);
   const restriction = await IpRestriction.create({
     ip,
+    network,
     reason,
     source,
     category,
@@ -72,7 +87,7 @@ async function createIpRestriction({ ip, reason, source = "auto", category = "ab
       targetType: "ip",
       targetId: restriction._id,
       reason,
-      metadata: { ip, category, expiresAt, source },
+      metadata: { ip, network, category, expiresAt, source },
     });
   } catch {}
 
@@ -81,10 +96,11 @@ async function createIpRestriction({ ip, reason, source = "auto", category = "ab
 
 async function isIpRestricted(ip) {
   const now = new Date();
+  const network = ipKey(ip);
   const restriction = await IpRestriction.findOne({
-    ip,
     active: true,
     expiresAt: { $gt: now },
+    $or: [{ ip }, { network }],
   }).lean();
   return restriction ? { restricted: true, restriction } : { restricted: false };
 }
@@ -131,13 +147,13 @@ async function unblockIp({ ip, actor, reason }) {
 async function checkBanEvasion({ ip, email, userId }) {
   // Check if IP had recent bans
   const recentBans = await IpRestriction.find({
-    ip,
+    $or: [{ ip }, { network: ipKey(ip) }],
     category: "ban_evasion",
     createdAt: { $gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) },
   }).lean();
 
   // Check rapid signup from same IP
-  const signupKey = `signup:${ip}`;
+  const signupKey = `signup:${ipKey(ip)}`;
   const signupCount = await incrementCounter(signupKey, 60 * 60 * 1000); // per hour
 
   let riskScore = 0;
@@ -165,6 +181,7 @@ async function checkBanEvasion({ ip, email, userId }) {
 
 module.exports = {
   getClientIp,
+  getClientNetwork,
   incrementCounter,
   checkAbuse,
   createIpRestriction,

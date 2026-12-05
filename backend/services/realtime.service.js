@@ -40,6 +40,7 @@ const { canAccessPrivateEvent } = require("./event-permissions.service");
 // Part 5, Phase 2 — cross-socket rate guards (§24 REALTIME)
 const { SlidingWindow } = require("../utils/frequency-limiter");
 const { LIMITS, REALTIME_CAPS, isRateLimitingDisabled } = require("../config/rate-limits");
+const { ipKey } = require("../utils/ip-key");
 const metrics = require("../services/metrics.service");
 const { EVENTS, ERROR_CODES, socketError } = require("../config/socket-protocol");
 // Part 10 — private direct messaging rides the same socket server.
@@ -104,18 +105,18 @@ const connectionRegistry = {
   bySocket: new Map(),
   /** userId → Set<socketId> */
   byUser: new Map(),
-  /** ip → Set<socketId> */
+  /** network key (utils/ip-key) → Set<socketId> */
   byIp: new Map(),
 
-  add(socketId, userId, ip) {
-    this.bySocket.set(socketId, { userId: userId || null, ip: ip || null, connectedAt: Date.now() });
+  add(socketId, userId, network) {
+    this.bySocket.set(socketId, { userId: userId || null, ip: network || null, connectedAt: Date.now() });
     if (userId) {
       if (!this.byUser.has(userId)) this.byUser.set(userId, new Set());
       this.byUser.get(userId).add(socketId);
     }
-    if (ip) {
-      if (!this.byIp.has(ip)) this.byIp.set(ip, new Set());
-      this.byIp.get(ip).add(socketId);
+    if (network) {
+      if (!this.byIp.has(network)) this.byIp.set(network, new Set());
+      this.byIp.get(network).add(socketId);
     }
   },
 
@@ -144,8 +145,8 @@ const connectionRegistry = {
   countForUser(userId) {
     return userId ? this.byUser.get(userId)?.size || 0 : 0;
   },
-  countForIp(ip) {
-    return ip ? this.byIp.get(ip)?.size || 0 : 0;
+  countForIp(network) {
+    return network ? this.byIp.get(network)?.size || 0 : 0;
   },
   total() {
     return this.bySocket.size;
@@ -2345,7 +2346,10 @@ function init(socketIo) {
 
   io.on("connection", (socket) => {
     const uid = socket.data?.user?.id || socket.data?.user?._id || null;
-    const ip = socket.handshake?.address || "unknown";
+    // Counted by NETWORK, not by address: a client with an IPv6 prefix can
+    // pick a new address for every connection, and the cap would never see
+    // the second one.
+    const ip = ipKey(socket.handshake?.address || "unknown");
 
     // Reconnect-storm guard (§24 REALTIME): per-user + per-IP connect rate.
     if (!isRateLimitingDisabled()) {

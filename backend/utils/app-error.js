@@ -153,6 +153,12 @@ class StorageUploadError extends AppError {
     super(message, { status: 502, code: ERROR_CODES.PROVIDER_UNAVAILABLE });
   }
 }
+/** No storage provider is usable (e.g. production without Cloudinary). */
+class StorageNotConfiguredError extends AppError {
+  constructor(message = "Image uploads are temporarily unavailable") {
+    super(message, { status: 503, code: ERROR_CODES.PROVIDER_UNAVAILABLE, retryable: true });
+  }
+}
 class ProviderUnavailableError extends AppError {
   constructor(message = "A dependent service is temporarily unavailable") {
     super(message, { status: 503, code: ERROR_CODES.PROVIDER_UNAVAILABLE, retryable: true });
@@ -344,6 +350,7 @@ module.exports = {
   RateLimitError,
   DatabaseUnavailableError,
   StorageUploadError,
+  StorageNotConfiguredError,
   ProviderUnavailableError,
   OperationTimeoutError,
   errorResponse,

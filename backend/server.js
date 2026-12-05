@@ -135,12 +135,7 @@ app.options(/.*/, cors(corsOptions));
 // ────────────────────────────────────────────────────────────
 // 🛡️ Security headers
 // ────────────────────────────────────────────────────────────
-app.use(
-  helmet({
-    crossOriginResourcePolicy: { policy: 'cross-origin' },
-    contentSecurityPolicy: false,
-  })
-);
+app.use(helmet(require('./config/security-headers').apiHelmetOptions()));
 
 // ────────────────────────────────────────────────────────────
 // 🩺 Request context + compression
@@ -187,9 +182,17 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
-app.use('/uploads', express.static(uploadsDir));
-if (path.resolve(uploadsDir) !== path.resolve(__dirname, 'uploads')) {
-  app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+// The local disk fallback is a development convenience. In production it is
+// not mounted at all unless ALLOW_LOCAL_UPLOADS=1 says so — a file written
+// there is public to anyone with its URL, and on Render it disappears with
+// the next deploy. Same condition as LocalProvider.isConfigured().
+const localUploadsAllowed =
+  process.env.NODE_ENV !== 'production' || process.env.ALLOW_LOCAL_UPLOADS === '1';
+if (localUploadsAllowed) {
+  app.use('/uploads', express.static(uploadsDir, { dotfiles: 'deny', index: false }));
+  if (path.resolve(uploadsDir) !== path.resolve(__dirname, 'uploads')) {
+    app.use('/uploads', express.static(path.join(__dirname, 'uploads'), { dotfiles: 'deny', index: false }));
+  }
 }
 
 // Cookie session for the Google OAuth passport flow

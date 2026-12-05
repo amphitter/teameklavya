@@ -36,7 +36,7 @@ backend test files, 8 frontend test files, 0 CI workflows; `npm audit` backend
 | B4 | OTP / reset / verification hardening | DONE | Codes, reset tokens and verification tokens stored as keyed digests; 5 guesses per code (atomic); 60 s resend cooldown; generic answers; single-use reset token; a reset revokes every session and notifies the owner. `tests/account-recovery.selftest.js` 20/0, `tests/auth-recovery-flow.selftest.js` 17/0 (real routes, in-memory doubles). **Not verified:** against MongoDB |
 | B5 | MFA (TOTP) | DONE | RFC 6238 second factor: sealed secret, single-use codes, 10 recovery codes, five-guess sign-in challenge, enrolment ends other sessions, privileged-access gate (admin API, moderation, event management, registration export, live controls over HTTP and Socket.IO), Google sign-in cannot bypass it, admin reset + CLI break-glass. Opt-in until `MFA_REQUIRE_PRIVILEGED=1`. `tests/mfa.selftest.js` 33/0, `tests/mfa-flow.selftest.js` 29/0. Frontend: settings section, login code step, OAuth callback. **Not verified:** against MongoDB, or in a browser |
 | B6 | Account throttling, sign-in alerts | DONE | Sign-in counted per account (hash of the address; 8 failures / 15 min; a success clears it; identical answer for an unknown address) and reset codes capped per account (5/hour). New-device e-mail alert with a 3/hour budget; only the network of an address is stored. `tests/login-security.selftest.js` 17/0, `tests/login-security-flow.selftest.js` 14/0. **Not verified:** against MongoDB or Redis, or in a browser |
-| B7 | Headers, OAuth state, rate-limit switch, EXIF, IPv6 key | NOT STARTED | |
+| B7 | Headers, OAuth state, rate-limit switch, EXIF, IPv6 key | DONE | Enforced nonce CSP + HSTS/frame/referrer/permissions headers on the frontend, `default-src 'none'` on the API; Google `state` + a dedicated audience for the exchange code; `RATE_LIMIT_DISABLED` ignored in production; lossless EXIF/XMP stripping; one IPv6-safe network key for every limiter, socket cap and restriction. `tests/image-metadata.selftest.js` 25/0, `tests/oauth-state.selftest.js` 16/0, `tests/edge-security.selftest.js` 14/0, `frontend/tests/security-headers.test.js` 16/0. **Not verified:** in a real browser, against MongoDB or Redis |
 | B8 | CI pipeline | NOT STARTED | |
 | B9 | Authorization regression tests | NOT STARTED | |
 
@@ -206,7 +206,24 @@ without the query string.
   `RESET_ACCOUNT_MAX_REQUESTS`, `RESET_ACCOUNT_WINDOW_MINUTES`,
   `SIGNIN_ALERT_MAX_PER_HOUR`, `SIGNIN_ALERT_ON_NEW_IP`.
 
+### B7 — what changed (headers, OAuth state, the limiter switch, EXIF, IPv6)
+
+- `frontend/src/lib/security-headers.ts`, `src/middleware.ts`, `next.config.ts`,
+  `src/app/layout.tsx` — a Content-Security-Policy enforced with a per-request
+  nonce, plus HSTS, `nosniff`, referrer and permissions policies and frame
+  protection. `CSP_MODE=report-only|off` and `ALLOW_FRAMING=1` are the
+  escape hatches. Enforcing a nonce means pages are rendered per request.
+- `backend/config/security-headers.js` — the API origin allows nothing to run.
+- `routes/google.routes.js`, `utils/tokens.js`, `config/passport.js` — OAuth
+  `state`, a dedicated audience for the exchange code, verified addresses only.
+- `config/rate-limits.js` — `RATE_LIMIT_DISABLED` cannot switch the limiters
+  off in production.
+- `utils/image-metadata.js` — EXIF/XMP/comments removed from every upload
+  without re-encoding; `ALLOW_LOCAL_UPLOADS=1` to keep the disk fallback.
+- `utils/ip-key.js` — the /56 network key, used by every limiter, socket cap
+  and IP restriction.
+
 ## Next step
 
-Start **B7** (security headers, OAuth state, the production rate-limit guard,
-EXIF stripping, IPv6 key handling), then B8 → B9.
+Start **B8** (continuous integration), then B9 (authorization regression
+tests).

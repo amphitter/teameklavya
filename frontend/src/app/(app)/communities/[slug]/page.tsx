@@ -20,7 +20,7 @@ import {
   ScrollText,
   Flag,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { api } from "@/utils/api";
 import { isSuperAdminHint } from "@/lib/superAdmin";
 import { useSessionUser } from "@/components/shell/use-session-user";
@@ -455,7 +455,7 @@ export default function CommunityPage() {
                   onClick={() => changePolicy(p)}
                   className={`min-h-11 touch-manipulation rounded-lg border px-2 py-2 text-xs font-semibold capitalize transition-colors ${
                     community.joinPolicy === p
-                      ? "border-primary bg-primary/10 text-primary"
+                      ? "border-primary bg-primary/10 text-[#1D4ED8] dark:text-primary"
                       : "border-border text-muted-foreground hover:bg-muted/50"
                   }`}
                 >

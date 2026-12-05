@@ -29,7 +29,9 @@
  * No infrastructure details leak (§61/§64).
  *
  * Optional env overrides (documented in .env.example, Phase 8):
- *   RATE_LIMIT_DISABLED=1                 bypass ALL limiters (local load tests only)
+ *   RATE_LIMIT_DISABLED=1                 bypass ALL limiters (local load tests only).
+ *                                          Ignored when NODE_ENV=production — see
+ *                                          isRateLimitingDisabled().
  *   RATE_LIMIT_<DOMAIN>_LIMIT / _WINDOW_MS  per-bucket override,
  *                                          e.g. RATE_LIMIT_SEARCH_LIMIT=60
  */
@@ -38,6 +40,7 @@ const { ipKeyGenerator } = require("express-rate-limit");
 const { RateLimitError } = require("../utils/app-error");
 const metrics = require("../services/metrics.service");
 const { rateLimitBackend } = require("../providers/redis/sliding-window.store");
+const { ipKey } = require("../utils/ip-key");
 const crypto = require("crypto");
 const { readRefreshCookie } = require("../utils/cookies");
 const { SlidingWindowStore } = require("../providers/redis/rate-limit-store.adapter");
@@ -82,9 +85,35 @@ const DEFAULTS = {
   GUARD_COMMUNITY_CREATE: { limit: 3,  windowMs: HOUR },
   GUARD_COMMUNITY_JOIN:   { limit: 15, windowMs: MINUTE },
   GUARD_TICKET_SCAN:      { limit: 60, windowMs: MINUTE },
+
+  /* ── Durable abuse counters (services/abuse.service) ── */
+  ABUSE_REPORT: { limit: 20, windowMs: HOUR }, // content reports per account per hour
 };
 
-const isRateLimitingDisabled = () => process.env.RATE_LIMIT_DISABLED === "1";
+/**
+ * RATE_LIMIT_DISABLED exists for local load tests. Left unguarded it is one
+ * environment variable away from removing every brute-force, spam and
+ * scraping limit from the live product — a typo, a copied staging config or a
+ * forgotten debug line and the whole platform runs unprotected, silently.
+ *
+ * So in production the flag is ignored and says so, loudly, once. A load test
+ * that needs the limiters off runs against a non-production NODE_ENV.
+ */
+let productionBypassWarned = false;
+function isRateLimitingDisabled() {
+  if (process.env.RATE_LIMIT_DISABLED !== "1") return false;
+  if (process.env.NODE_ENV === "production") {
+    if (!productionBypassWarned) {
+      productionBypassWarned = true;
+      console.error(
+        "[rate-limit] RATE_LIMIT_DISABLED=1 is IGNORED because NODE_ENV=production — every limiter stays on. " +
+          "Unset RATE_LIMIT_DISABLED to silence this."
+      );
+    }
+    return false;
+  }
+  return true;
+}
 
 function envOverride(domain, cfg) {
   const limit = Number(process.env[`RATE_LIMIT_${domain}_LIMIT`]);
@@ -125,7 +154,13 @@ function defaultKeyGenerator(req) {
   if (id) return `u:${id}`;
   const ip = req.ip || (req.socket && req.socket.remoteAddress);
   if (!ip) return "ip:unknown";
-  return `ip:${ipKeyGenerator(ip)}`;
+  let key;
+  try {
+    key = ipKeyGenerator(ip);
+  } catch {
+    key = ipKey(ip); // never throws: a malformed address is hashed, not a 500
+  }
+  return `ip:${key}`;
 }
 
 /**
@@ -149,9 +184,9 @@ const skipWithoutRefreshCookie = (req) => !readRefreshCookie(req);
 
 /** Build one express-rate-limit instance for a domain, raising RateLimitError. */
 function createLimiter(domain, { keyGenerator = defaultKeyGenerator, skip } = {}) {
-  if (isRateLimitingDisabled()) {
-    return (_req, _res, next) => next();
-  }
+  // Evaluated per request rather than at construction, so the production
+  // guard applies to whatever NODE_ENV says when the request arrives.
+  isRateLimitingDisabled();
   const { limit, windowMs } = LIMITS[domain];
 
   const store = new SlidingWindowStore({
@@ -170,7 +205,7 @@ function createLimiter(domain, { keyGenerator = defaultKeyGenerator, skip } = {}
     standardHeaders: "draft-7",
     legacyHeaders: false,
     keyGenerator,
-    ...(skip ? { skip } : {}),
+    skip: (req, res) => isRateLimitingDisabled() || (skip ? skip(req, res) : false),
     handler: (req, _res, next) => {
       metrics.recordRateLimit(domain);
       const resetTime = req.rateLimit && req.rateLimit.resetTime;

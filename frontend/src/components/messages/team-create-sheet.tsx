@@ -18,7 +18,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { Loader2, Users, X } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useSessionUser } from "@/components/shell/use-session-user";
 import { MemberPicker } from "@/components/messages/member-picker";
 import { createTeam, seedTeamRow } from "@/lib/messages/teams";

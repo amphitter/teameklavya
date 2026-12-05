@@ -11,7 +11,7 @@
  * Desktop reuses the same components inside a two-pane shell at `lg`.
  */
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, MessageCircleOff } from "lucide-react";
 import { useSessionUser } from "@/components/shell/use-session-user";
@@ -26,6 +26,7 @@ import { SignInRequired } from "@/components/states";
 import { TeamCreateSheet } from "@/components/messages/team-create-sheet";
 import { useConversationSearch, useInbox, useResolveConversation, useUnread } from "@/hooks/use-messages";
 import { useDmSocket } from "@/hooks/use-dm-socket";
+import { usePolling } from "@/lib/query";
 import type { ConversationRow } from "@/lib/messages/store";
 import { cn } from "@/lib/utils";
 
@@ -48,7 +49,7 @@ function MessagesInbox() {
   const { user, ready } = useSessionUser();
   // One subscription for the whole app session: the badge, the inbox and any
   // open thread all learn about new messages from this single hook (§12).
-  useDmSocket();
+  const { connection } = useDmSocket();
 
   const params = useSearchParams();
   const withUser = params.get("with");
@@ -89,6 +90,31 @@ function MessagesInbox() {
     debouncedQuery,
     debouncedQuery.length > 0 ? "conversations" : "conversations"
   );
+
+  /* While the socket is not online the list would never change: no event can
+   * arrive. Re-read it then — every 20 s, stretching to two minutes when
+   * nothing has moved, paused in a hidden tab — and never while the socket is
+   * up, where events already keep it current for free. `silent` so a failed
+   * background refresh cannot blank a list the user is reading. */
+  const { reportResult } = usePolling(
+    () => {
+      void refresh({ silent: true });
+    },
+    {
+      intervalMs: 20_000,
+      maxIntervalMs: 120_000,
+      enabled: Boolean(user) && connection !== "online",
+    }
+  );
+  const rowsSignature = useMemo(
+    () => allRows.map((r) => `${r._id}:${r.lastMessage?.at ?? ""}:${r.unreadCount}`).join("|"),
+    [allRows]
+  );
+  const lastSignature = useRef(rowsSignature);
+  useEffect(() => {
+    reportResult(rowsSignature !== lastSignature.current);
+    lastSignature.current = rowsSignature;
+  }, [rowsSignature, reportResult]);
 
   const openConversation = useCallback(
     (row: ConversationRow) => {

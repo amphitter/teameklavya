@@ -16,7 +16,7 @@ import {
   Video,
   Settings2,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { api } from "@/utils/api";
 import { getImageUrl } from "@/utils/image";
 import { Button } from "@/components/ui/button";

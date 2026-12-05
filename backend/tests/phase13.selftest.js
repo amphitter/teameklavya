@@ -136,7 +136,7 @@ async function call(path, opts = {}) {
   const mongod = await MongoMemoryServer.create();
   process.env.MONGO_URI = mongod.getUri("eventhub_phase13");
 
-  const jwt = require("jsonwebtoken");
+  const { sessionTokenFor } = require("./helpers/session-token");
   require("../server");
   await sleep(2000);
 
@@ -167,21 +167,16 @@ async function call(path, opts = {}) {
     mk("SuperAdmin", SA_EMAIL, { role: "admin" }),
   ]);
 
-  const tokenFor = (u) =>
-    jwt.sign(
-      { id: String(u._id), role: u.role || "user", email: u.email, purpose: "auth" },
-      process.env.JWT_SECRET,
-      { expiresIn: "1h" }
-    );
+  const tokenFor = (u) => sessionTokenFor(u);
 
   const ACTORS = {
-    USER_A: { user: userA, token: tokenFor(userA) },
-    USER_B: { user: userB, token: tokenFor(userB) },
-    ORGANIZER_A: { user: orgA, token: tokenFor(orgA) },
-    ORGANIZER_B: { user: orgB, token: tokenFor(orgB) },
-    ORG_MANAGER: { user: orgMgr, token: tokenFor(orgMgr) },
-    COMMUNITY_OWNER: { user: commOwner, token: tokenFor(commOwner) },
-    SUPER_ADMIN: { user: superAdmin, token: tokenFor(superAdmin) },
+    USER_A: { user: userA, token: await tokenFor(userA) },
+    USER_B: { user: userB, token: await tokenFor(userB) },
+    ORGANIZER_A: { user: orgA, token: await tokenFor(orgA) },
+    ORGANIZER_B: { user: orgB, token: await tokenFor(orgB) },
+    ORG_MANAGER: { user: orgMgr, token: await tokenFor(orgMgr) },
+    COMMUNITY_OWNER: { user: commOwner, token: await tokenFor(commOwner) },
+    SUPER_ADMIN: { user: superAdmin, token: await tokenFor(superAdmin) },
     ANON: { user: null, token: null },
   };
   const auth = (who) =>
@@ -692,15 +687,20 @@ async function call(path, opts = {}) {
   );
 
   /* ══════════════════════════════════════════════════════════════════════ */
-  sec("5. §30 — one error taxonomy, ten codes, no controller invents one");
+  sec("5. §30 — one error taxonomy, thirteen codes, no controller invents one");
 
   const { ERROR_CODES, errorResponse, canonicalCode, IdempotencyConflictError, ValidationError } =
     require("../utils/app-error");
 
   const CANON = Object.keys(ERROR_CODES);
-  eq("§30: there are exactly ten error codes", CANON.length, 10);
-  ok(
-    "§30: …and they are the ones the brief names",
+  /* Ten codes the brief names, plus three that say what would make a refusal
+   * pass: MFA_REQUIRED (privileged action without the second factor) and
+   * CSRF_ORIGIN / CSRF_HEADER (a cross-site write). A client can branch on
+   * those; "forbidden" would tell it nothing. */
+  eq("§30: there are exactly thirteen error codes", CANON.length, 13);
+  eq(
+    "§30: …and they are exactly the reviewed set",
+    CANON.join(","),
     [
       "VALIDATION_ERROR",
       "AUTH_REQUIRED",
@@ -712,8 +712,10 @@ async function call(path, opts = {}) {
       "PROVIDER_UNAVAILABLE",
       "TIMEOUT",
       "INTERNAL_ERROR",
-    ].every((c) => CANON.includes(c)),
-    CANON.join(",")
+      "MFA_REQUIRED",
+      "CSRF_ORIGIN",
+      "CSRF_HEADER",
+    ].join(",")
   );
 
   /* Every realistic error shape must land on a canonical code. */

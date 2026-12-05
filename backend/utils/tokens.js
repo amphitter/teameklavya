@@ -15,6 +15,14 @@ const jwt = require("jsonwebtoken");
 
 const ISSUER = "eventhub";
 const AUDIENCE = "eventhub-web";
+/**
+ * The two-minute code Google sign-in hands to the browser is a JWT too, and
+ * it is signed with the same key. A separate audience keeps the two kinds of
+ * token disjoint: an exchange code is refused wherever an access token is
+ * expected, and an access token is refused at the exchange — by the `aud`
+ * claim, not by a `purpose` check somebody can forget.
+ */
+const OAUTH_CODE_AUDIENCE = "eventhub-oauth-code";
 const ACCESS_TOKEN_TTL = process.env.ACCESS_TOKEN_TTL || "15m";
 const REFRESH_TOKEN_TTL_DAYS = Number(process.env.REFRESH_TOKEN_TTL_DAYS || 30);
 const ALLOW_LEGACY_TOKENS = process.env.AUTH_ALLOW_LEGACY_TOKENS === "true";
@@ -99,6 +107,7 @@ function refreshTokenExpiry(from = new Date()) {
 module.exports = {
   ISSUER,
   AUDIENCE,
+  OAUTH_CODE_AUDIENCE,
   ACCESS_TOKEN_TTL,
   REFRESH_TOKEN_TTL_DAYS,
   ALLOW_LEGACY_TOKENS,

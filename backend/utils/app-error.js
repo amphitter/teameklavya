@@ -52,6 +52,10 @@ const ERROR_CODES = Object.freeze({
   PROVIDER_UNAVAILABLE: "PROVIDER_UNAVAILABLE",
   TIMEOUT: "TIMEOUT",
   INTERNAL_ERROR: "INTERNAL_ERROR",
+  // Refusals that are not "forbidden": each says what would make it pass.
+  MFA_REQUIRED: "MFA_REQUIRED",
+  CSRF_ORIGIN: "CSRF_ORIGIN",
+  CSRF_HEADER: "CSRF_HEADER",
 });
 
 /** Part 5 names → §30 names. Only used to normalise stale strings. */
@@ -151,6 +155,12 @@ class IdempotencyConflictError extends AppError {
 class StorageUploadError extends AppError {
   constructor(message = "Upload failed — please try again") {
     super(message, { status: 502, code: ERROR_CODES.PROVIDER_UNAVAILABLE });
+  }
+}
+/** No storage provider is usable (e.g. production without Cloudinary). */
+class StorageNotConfiguredError extends AppError {
+  constructor(message = "Image uploads are temporarily unavailable") {
+    super(message, { status: 503, code: ERROR_CODES.PROVIDER_UNAVAILABLE, retryable: true });
   }
 }
 class ProviderUnavailableError extends AppError {
@@ -344,6 +354,7 @@ module.exports = {
   RateLimitError,
   DatabaseUnavailableError,
   StorageUploadError,
+  StorageNotConfiguredError,
   ProviderUnavailableError,
   OperationTimeoutError,
   errorResponse,

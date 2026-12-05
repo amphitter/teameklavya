@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { ArrowLeft, CheckCircle2, Loader2, Radio, Target, Trophy, XCircle } from "lucide-react";
 import { api } from "@/utils/api";
 import { usePolling } from "@/lib/query";

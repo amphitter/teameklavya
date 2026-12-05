@@ -219,7 +219,7 @@ export function MessageComposer({
           className={cn(
             "flex h-11 w-11 shrink-0 touch-manipulation items-center justify-center rounded-full transition-all",
             canSend
-              ? "bg-primary text-white hover:brightness-105"
+              ? "bg-primary-solid text-white hover:brightness-105"
               : "bg-surface-container text-on-surface-variant"
           )}
           aria-label="Send message"

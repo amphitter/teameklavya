@@ -6,7 +6,7 @@ import { api } from "@/utils/api";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { PageLoader, ErrorState } from "@/components/states";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 export default function ReportDetailPage() {
   const { id } = useParams() as { id: string };

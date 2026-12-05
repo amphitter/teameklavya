@@ -9,7 +9,7 @@
  * is re-joined and full state re-synced — nothing ever restarts.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import type { Socket } from "socket.io-client";
 import { getSocket } from "@/lib/socket";
 import {

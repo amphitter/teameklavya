@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { CornerDownRight, Flag, Loader2, SendHorizontal, Trash2, X } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { Icon } from "@/components/ui/icon";
 import { UserAvatar } from "@/components/user-avatar";

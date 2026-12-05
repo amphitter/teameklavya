@@ -304,7 +304,12 @@ const LocalProvider = {
   name: "local",
 
   isConfigured() {
-    return true; // always available — keeps local dev working with no secrets
+    // The disk fallback exists so development works with no secrets. In
+    // production it is the wrong thing twice over: the files are served to
+    // anyone who knows the URL, and Render's disk is wiped on every deploy,
+    // so the URL dies with the process that served it. Refused there unless
+    // ALLOW_LOCAL_UPLOADS=1 says otherwise.
+    return process.env.NODE_ENV !== "production" || process.env.ALLOW_LOCAL_UPLOADS === "1";
   },
 
   configure() {},
@@ -370,7 +375,15 @@ CloudinaryProvider.configure();
 const provider = CloudinaryProvider.isConfigured() ? CloudinaryProvider : LocalProvider;
 
 if (provider.name === "local") {
-  console.warn("⚠ Storage: Cloudinary not configured — using LOCAL DISK fallback (dev only)");
+  if (provider.isConfigured()) {
+    console.warn("⚠ Storage: Cloudinary not configured — using LOCAL DISK fallback (dev only)");
+  } else {
+    console.error(
+      "✖ Storage: Cloudinary is not configured and the local disk fallback is disabled in production. " +
+        "Uploads will be refused with 503 until CLOUDINARY_CLOUD_NAME / CLOUDINARY_API_KEY / CLOUDINARY_API_SECRET are set " +
+        "(or ALLOW_LOCAL_UPLOADS=1 is set to accept public, ephemeral files)."
+    );
+  }
 }
 
 module.exports = {

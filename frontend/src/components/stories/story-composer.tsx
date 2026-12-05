@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Camera, ImagePlus, Loader2, RotateCcw, X, ZoomIn } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { Icon } from "@/components/ui/icon";
 import { api } from "@/utils/api";

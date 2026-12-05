@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link as LinkIcon, QrCode, Download, Share2, Copy, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { API_ORIGIN } from "@/utils/api";
 import { SITE_URL } from "@/config/urls";
 
@@ -99,7 +99,7 @@ export function ShareKit({ event, open, onOpenChange }: ShareKitProps) {
                   <p className="text-xs text-muted-foreground">Use for Instagram / WhatsApp story</p>
                 </div>
                 <Button size="sm" variant="outline" asChild>
-                  <a href={event.bannerUrl} target="_blank" download>
+                  <a href={event.bannerUrl} target="_blank" rel="noopener noreferrer" download>
                     <Download className="h-4 w-4" />
                   </a>
                 </Button>

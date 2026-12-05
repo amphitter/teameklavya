@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { api } from "@/utils/api";
 import { useSessionUser } from "@/components/shell/use-session-user";
 import { cn } from "@/lib/utils";

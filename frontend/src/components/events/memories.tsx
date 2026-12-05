@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Camera, Heart, ImagePlus, Loader2, MessageCircle, Users, X } from "lucide-react";
 import { api } from "@/utils/api";
 import { isSignedIn } from "@/utils/session";
@@ -312,7 +312,7 @@ export function Memories({
                 title={isParticipant ? "" : "Only participants can post to the participants-only channel"}
                 className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
                   participantsOnly
-                    ? "border-primary/40 bg-primary/10 text-primary"
+                    ? "border-primary/40 bg-primary/10 text-[#1D4ED8] dark:text-primary"
                     : "border-border text-muted-foreground hover:bg-muted"
                 } ${!isParticipant ? "opacity-50" : ""}`}
               >

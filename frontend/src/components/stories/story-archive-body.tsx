@@ -16,7 +16,7 @@
 
 import { useEffect, useState } from "react";
 import { Archive, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { EmptyState, ErrorState, Skeleton } from "@/components/states";
 import { Icon } from "@/components/ui/icon";
 import { StoryViewer } from "@/components/stories/story-viewer";
@@ -119,7 +119,7 @@ export function StoryArchiveBody({
                           Expired
                         </span>
                       ) : (
-                        <span className="absolute right-1 top-1 rounded-full bg-primary px-1.5 py-0.5 text-[9px] font-bold text-white">
+                        <span className="absolute right-1 top-1 rounded-full bg-primary-solid px-1.5 py-0.5 text-[9px] font-bold text-white">
                           Live
                         </span>
                       )}

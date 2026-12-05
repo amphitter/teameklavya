@@ -203,7 +203,7 @@ export default function OrganizationsPage() {
               Discover institutions and affiliated clubs. Verified institutions can approve club events.
             </p>
           </div>
-          <Button asChild className="h-9 rounded-[10px] bg-[#3b82f6] text-white hover:bg-[#2563eb] text-[13px] font-medium dark:bg-white dark:text-black dark:hover:bg-[#e4e4e7]">
+          <Button asChild className="h-9 rounded-[10px] bg-[#2563EB] text-white hover:bg-[#1D4ED8] text-[13px] font-medium dark:bg-white dark:text-black dark:hover:bg-[#e4e4e7]">
             <Link href="/organizations/register">Register organization</Link>
           </Button>
         </div>
@@ -223,7 +223,7 @@ export default function OrganizationsPage() {
                   className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-[12px] font-medium transition-colors ${
                     typeFilter === tab.id
                       ? "bg-slate-900 text-white shadow-sm dark:bg-[#1f1f23] dark:text-white dark:border dark:border-[#232326]"
-                      : "text-slate-600 hover:text-slate-900 dark:text-[#71717a] dark:hover:text-white"
+                      : "text-slate-600 hover:text-slate-900 dark:text-[#a1a1aa] dark:hover:text-white"
                   }`}
                 >
                   <tab.icon className="h-3.5 w-3.5" />
@@ -232,7 +232,7 @@ export default function OrganizationsPage() {
               ))}
             </div>
             {hasActiveFilters && (
-              <button onClick={clearFilters} className="text-[12px] text-slate-500 hover:text-slate-900 dark:text-[#71717a] dark:hover:text-white">
+              <button onClick={clearFilters} className="text-[12px] text-slate-500 hover:text-slate-900 dark:text-[#a1a1aa] dark:hover:text-white">
                 Clear filters
               </button>
             )}
@@ -240,7 +240,7 @@ export default function OrganizationsPage() {
 
           <div className="flex flex-col gap-2 rounded-[12px] border border-slate-200 bg-white p-3 shadow-sm sm:flex-row sm:items-center dark:border-[#1f1f23] dark:bg-[#121214]">
             <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-[#71717a]" />
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-[#a1a1aa]" />
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
@@ -250,7 +250,7 @@ export default function OrganizationsPage() {
             </div>
             <div className="flex items-center gap-2">
               <div className="relative">
-                <MapPin className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-[#71717a]" />
+                <MapPin className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-[#a1a1aa]" />
                 <input
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
@@ -259,6 +259,9 @@ export default function OrganizationsPage() {
                 />
               </div>
               <select
+                /* A select with no label is announced as "combobox" and
+                   nothing else. */
+                aria-label="Filter by category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
                 className="h-9 rounded-[10px] border border-slate-200 bg-slate-50 px-3 text-[13px] text-slate-900 focus:border-[#3b82f6]/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#3b82f6]/10 dark:border-[#232326] dark:bg-[#18181b] dark:text-white"
@@ -274,7 +277,7 @@ export default function OrganizationsPage() {
           </div>
         </div>
 
-        <div className="mt-4 text-[12px] text-slate-500 dark:text-[#71717a]">
+        <div className="mt-4 text-[12px] text-slate-500 dark:text-[#a1a1aa]">
           {loading ? "Updating…" : `${organizations.length}${hasMore ? "+" : ""} organizations`}
         </div>
 
@@ -305,7 +308,7 @@ export default function OrganizationsPage() {
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={logo} alt="" className="h-full w-full object-contain p-1" />
                     ) : (
-                      <div className="grid h-full w-full place-items-center text-slate-400 dark:text-[#71717a] bg-slate-50 dark:bg-[#1f1f23]">
+                      <div className="grid h-full w-full place-items-center text-slate-400 dark:text-[#a1a1aa] bg-slate-50 dark:bg-[#1f1f23]">
                         <Building2 className="h-5 w-5" />
                       </div>
                     )}
@@ -326,7 +329,7 @@ export default function OrganizationsPage() {
                             ? "bg-blue-50 text-blue-700 border-blue-200 dark:bg-[#3b82f6]/10 dark:text-[#93c5fd] dark:border-[#3b82f6]/20"
                             : isClub
                             ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-[#f59e0b]/10 dark:text-[#fcd34d] dark:border-[#f59e0b]/20"
-                            : "bg-slate-50 text-slate-600 border-slate-200 dark:bg-[#1f1f23] dark:text-[#71717a] dark:border-[#232326]"
+                            : "bg-slate-50 text-slate-600 border-slate-200 dark:bg-[#1f1f23] dark:text-[#a1a1aa] dark:border-[#232326]"
                         }`}
                       >
                         {isInst ? "Institution" : isClub ? "Club" : categoryLabel(org.category)}
@@ -339,10 +342,10 @@ export default function OrganizationsPage() {
                     </div>
 
                     {org.description && (
-                      <p className="mt-2 line-clamp-2 text-[11px] leading-4 text-slate-500 dark:text-[#71717a]">{org.description}</p>
+                      <p className="mt-2 line-clamp-2 text-[11px] leading-4 text-slate-500 dark:text-[#a1a1aa]">{org.description}</p>
                     )}
 
-                    <div className="mt-2.5 flex items-center gap-3 text-[11px] text-slate-500 dark:text-[#71717a]">
+                    <div className="mt-2.5 flex items-center gap-3 text-[11px] text-slate-500 dark:text-[#a1a1aa]">
                       {loc && (
                         <span className="inline-flex items-center gap-1">
                           <MapPin className="h-3 w-3" /> {loc}

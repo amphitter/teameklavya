@@ -16,6 +16,10 @@
  *   2. a raw axios response is still unwrapped exactly once
  *   3. a payload that merely has a `data` field is NOT mistaken for a response
  *   4. `throwOnError` lets a caller distinguish failure from cancellation
+ *
+ * …and the retry policy: a 429 is transient, so it is retried — but never
+ * sooner than the server's Retry-After, and not at all when that delay is
+ * longer than a caller should be kept waiting.
  */
 const fs = require("fs");
 const path = require("path");
@@ -45,7 +49,12 @@ code = code
     ].join("\n")
   )
   .replace('import type { AxiosError, AxiosRequestConfig } from "axios";', "type AxiosError = any; type AxiosRequestConfig = any;")
-  .replace('import { api } from "@/utils/api";', "const api: any = {};")
+  // The HTTP client is routed through a global the test can swap, so the
+  // retry loop itself (not only its predicates) can be exercised.
+  .replace(
+    'import { api } from "@/utils/api";',
+    "const api: any = { request: (...args: any[]) => (globalThis as any).__apiRequest(...args) };"
+  )
   .replace('"use client";', "");
 fs.writeFileSync(path.join(work, "query.ts"), code);
 
@@ -140,10 +149,68 @@ section("invalidate makes live queries refetch — and nothing else does");
   ok(calls === 1, "after unsubscribing nothing fires — the listener does not leak");
 }
 
-section("cancelled requests are recognised and never retried");
-ok(q.isCancelled({ code: "ERR_CANCELED" }), "axios ERR_CANCELED");
-ok(q.isCancelled({ name: "CanceledError" }), "CanceledError");
-ok(!q.isCancelled({ response: { status: 500 } }), "a 500 is NOT a cancellation — it must be reported");
+const main = async () => {
+  section("retry policy: what is transient, and how long to wait");
+  {
+    const httpError = (status, headers) => ({ response: { status, data: {}, headers: headers || {} } });
 
-console.log(`\n${failed === 0 ? "✅" : "❌"} ${passed} passed, ${failed} failed`);
-process.exit(failed === 0 ? 0 : 1);
+    ok(q.isRetryable(httpError(429)), "429 is transient — the server asked for a pause, not a refusal");
+    ok(q.isRetryable(httpError(500)) && q.isRetryable(httpError(503)), "5xx is transient");
+    ok(q.isRetryable(httpError(408)), "408 is transient");
+    ok(!q.isRetryable(httpError(400)) && !q.isRetryable(httpError(401)) && !q.isRetryable(httpError(404)), "4xx is not");
+    ok(q.isRetryable(new Error("Network Error")), "no response at all is transient");
+    ok(!q.isRetryable(null), "no error is not");
+
+    ok(q.retryAfterMs(httpError(429, { "retry-after": "3" })) === 3000, "Retry-After in seconds");
+    ok(q.retryAfterMs(httpError(429, { "Retry-After": "2" })) === 2000, "the header name is case-insensitive");
+    ok(q.retryAfterMs(httpError(429)) === 0, "no header means no stated delay");
+    ok(q.retryAfterMs(httpError(429, { "retry-after": "soon" })) === 0, "an unparseable value is ignored");
+    ok(q.retryAfterMs(httpError(429, { "retry-after": "-5" })) === 0, "a negative delay is clamped to zero");
+    const dateDelay = q.retryAfterMs(httpError(429, { "retry-after": new Date(Date.now() + 5000).toUTCString() }));
+    ok(dateDelay > 3000 && dateDelay <= 5000, "an HTTP date becomes a delay", `${dateDelay}ms`);
+
+    /* The loop: a short Retry-After is waited out and the request is tried
+       again; a long one is not sat out — the caller gets the 429 now, which is
+       what the rate-limit UI needs. */
+    const run = async (headers) => {
+      let attempts = 0;
+      globalThis.__apiRequest = async () => {
+        attempts += 1;
+        throw httpError(429, headers);
+      };
+      const started = Date.now();
+      let threw = false;
+      try {
+        await q.fetchWithRetry("/limited", { retries: 2 });
+      } catch {
+        threw = true;
+      }
+      return { attempts, threw, elapsed: Date.now() - started };
+    };
+
+    const short = await run({ "retry-after": "0.05" });
+    ok(short.threw && short.attempts === 3, "a 429 with a short Retry-After is retried (1 + 2)", `attempts=${short.attempts}`);
+    ok(short.elapsed >= 50, "…but only after the delay the server named", `${short.elapsed}ms`);
+
+    const long = await run({ "retry-after": "60" });
+    ok(long.threw && long.attempts === 1, "a 429 that says 'come back in a minute' is surfaced at once", `attempts=${long.attempts}`);
+    ok(long.elapsed < 1000, "…without holding the request open", `${long.elapsed}ms`);
+
+    const none = await run({});
+    ok(none.threw && none.attempts === 3, "with no Retry-After the ordinary backoff applies", `attempts=${none.attempts}`);
+    delete globalThis.__apiRequest;
+  }
+
+  section("cancelled requests are recognised and never retried");
+  ok(q.isCancelled({ code: "ERR_CANCELED" }), "axios ERR_CANCELED");
+  ok(q.isCancelled({ name: "CanceledError" }), "CanceledError");
+  ok(!q.isCancelled({ response: { status: 500 } }), "a 500 is NOT a cancellation — it must be reported");
+
+  console.log(`\n${failed === 0 ? "✅" : "❌"} ${passed} passed, ${failed} failed`);
+  process.exit(failed === 0 ? 0 : 1);
+};
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

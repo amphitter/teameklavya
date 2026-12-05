@@ -7,10 +7,10 @@ import { Logo } from "@/components/logo";
 import { GoogleMark } from "@/components/auth/auth-card";
 import { cn } from "@/lib/utils";
 
-export const GRADIENT_BTN = "bg-[#3b82f6] text-white hover:bg-[#2563eb] active:bg-[#1d4ed8]";
+export const GRADIENT_BTN = "bg-[#2563EB] text-white hover:bg-[#1D4ED8] active:bg-[#1E40AF]";
 
 export const FIELD_CLS =
-  "h-11 w-full rounded-[10px] border border-[#232326] bg-[#18181b] pl-11 pr-4 text-[13px] text-white placeholder:text-[#71717a] outline-none transition-all focus:border-[#3b82f6]/50 focus:bg-[#1f1f23]";
+  "h-11 w-full rounded-[10px] border border-[#232326] bg-[#18181b] pl-11 pr-4 text-[13px] text-white placeholder:text-[#a1a1aa] outline-none transition-all focus:border-[#3b82f6]/50 focus:bg-[#1f1f23]";
 
 const SOCIAL_BTN =
   "flex h-11 w-full items-center justify-center gap-2.5 rounded-[10px] border border-[#232326] bg-[#18181b] text-[13px] font-medium text-[#e4e4e7] transition-all hover:border-[#2a2a30] hover:bg-[#1f1f23] active:scale-[0.99]";
@@ -44,7 +44,7 @@ export function AuthSplit({
           <Logo size={32} />
         </Link>
         <div className="flex items-center gap-2 text-[13px]">
-          <span className="hidden text-[#71717a] sm:inline">
+          <span className="hidden text-[#a1a1aa] sm:inline">
             {isLogin ? "New to EventHub?" : "Already have an account?"}
           </span>
           <Link
@@ -91,12 +91,12 @@ export function AuthSplit({
                 )}
                 <button
                   type="button"
-                  className="flex h-11 w-full items-center justify-center gap-2.5 rounded-[10px] bg-[#3b82f6] text-[13px] font-medium text-white hover:bg-[#2563eb] active:scale-[0.99]"
+                  className="flex h-11 w-full items-center justify-center gap-2.5 rounded-[10px] bg-[#2563EB] text-[13px] font-medium text-white hover:bg-[#1D4ED8] active:scale-[0.99]"
                   onClick={() => setRevealed(true)}
                 >
                   <Mail className="h-4 w-4" /> {mailLabel}
                 </button>
-                <p className="pt-1.5 text-center text-[11px] leading-relaxed text-[#71717a]">
+                <p className="pt-1.5 text-center text-[11px] leading-relaxed text-[#a1a1aa]">
                   By continuing, you agree to our Terms and Privacy Policy.
                 </p>
               </div>
@@ -105,7 +105,7 @@ export function AuthSplit({
                 <button
                   type="button"
                   onClick={() => setRevealed(false)}
-                  className="mb-3 inline-flex items-center gap-1 text-[12px] font-medium text-[#71717a] hover:text-white lg:hidden"
+                  className="mb-3 inline-flex items-center gap-1 text-[12px] font-medium text-[#a1a1aa] hover:text-white lg:hidden"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" /> Back
                 </button>
@@ -117,7 +117,7 @@ export function AuthSplit({
                       <div className="absolute inset-0 flex items-center">
                         <div className="w-full border-t border-[#1f1f23]" />
                       </div>
-                      <span className="relative bg-[#121214] px-3 text-[11px] font-medium tracking-wide text-[#71717a]">
+                      <span className="relative bg-[#121214] px-3 text-[11px] font-medium tracking-wide text-[#a1a1aa]">
                         or continue with
                       </span>
                     </div>

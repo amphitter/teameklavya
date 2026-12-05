@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import {
   BadgeCheck,
   Building2,
@@ -603,7 +603,7 @@ export default function OrganizationProfilePage() {
                               {/* The whole card is the link, so this is a label,
                                   not a control: a <button> inside an <a> is
                                   invalid HTML and read as a dead "Follow". */}
-                              <span className="mt-2 block w-full rounded-[8px] bg-[#3b82f6] px-3 py-1.5 text-center text-[11px] font-medium text-white">
+                              <span className="mt-2 block w-full rounded-[8px] bg-[#2563EB] px-3 py-1.5 text-center text-[11px] font-medium text-white">
                                 View
                               </span>
                             </div>

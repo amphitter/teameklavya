@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Mail, Search, Send, Users } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { api } from "@/utils/api";
 import { Button } from "@/components/ui/button";
 import { CommunicationsHistory, CommunicationRow } from "@/components/admin/communications-history";

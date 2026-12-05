@@ -296,12 +296,18 @@ async function auditHorizontalScale() {
   /* The coordination primitives must be able to share, via a pluggable
      backend. If rate limits and locks are in-process, two instances each
      enforce their own limits — the deploy doubles the real limit. */
+  /* The provider is chosen in providers/redis/sliding-window.store.js, which
+     config/rate-limits.js imports — this check used to read only the config
+     file and so could not see it. Read both. */
   const limiterSrc = fs.readFileSync(path.join(ROOT, "config", "rate-limits.js"), "utf8");
+  const windowSrc = fs.readFileSync(path.join(ROOT, "providers", "redis", "sliding-window.store.js"), "utf8");
   ok("rate limiting has a pluggable shared backend (Upstash)",
-     /RATE_LIMIT_PROVIDER|upstash/i.test(limiterSrc),
-     "unset = single-instance fallback, documented");
+     /providers\/redis\/sliding-window\.store/.test(limiterSrc) &&
+       /RATE_LIMIT_PROVIDER/.test(windowSrc) &&
+       /upstash/i.test(windowSrc),
+     "RATE_LIMIT_PROVIDER=upstash shares the counter; unset = memory");
   ok("the fallback is explicitly named as a single-instance path",
-     /instance/i.test(limiterSrc));
+     /instance/i.test(windowSrc) || /instance/i.test(limiterSrc));
 
   const lockSrc = fs.readFileSync(path.join(ROOT, "providers", "redis", "lock.service.js"), "utf8");
   ok("locks have a distributed mode (not process-local only)",

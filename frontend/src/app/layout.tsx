@@ -1,8 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import { ThemeProvider } from "@/context/ThemeContext";
-import { Toaster } from "sonner";
-import Script from "next/script";
+import { Toaster } from "@/lib/toast";
+import { headers } from "next/headers";
+import ServiceWorkerRegistrar from "@/components/pwa/service-worker-registrar";
 import { SITE_URL } from "@/config/urls";
 import "./globals.css";
 
@@ -95,7 +96,17 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  /* Reading a request header opts every page out of prerendering. That is what
+     lets the middleware put a nonce on the inline scripts Next.js renders: a
+     prerendered page was rendered before any nonce existed, and under an
+     enforced policy it would not run a line of its own code.
+
+     This is done for every production build, whatever CSP_MODE says at
+     runtime, so a page can never be served from a prerender that was built
+     under a different mode. Development renders per request anyway. */
+  if (process.env.NODE_ENV === "production") await headers();
+
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
@@ -121,8 +132,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           }}
         />
 
-        {/* WebSite structured data */}
-        <Script
+        {/* WebSite structured data. A plain script in the server-rendered HTML,
+            not next/script: crawlers that do not run JavaScript still see it,
+            and a data block is not executable, so the policy never touches it. */}
+        <script
           id="website-schema"
           type="application/ld+json"
           dangerouslySetInnerHTML={{
@@ -138,9 +151,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           }}
         />
         {/* PWA service worker registration for offline QR */}
-        <Script id="sw-register" strategy="afterInteractive">
-          {`if('serviceWorker' in navigator){window.addEventListener('load',()=>{navigator.serviceWorker.register('/sw.js').catch(()=>{});});}`}
-        </Script>
+        <ServiceWorkerRegistrar />
       </body>
     </html>
   );

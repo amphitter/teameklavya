@@ -1,0 +1,147 @@
+name: CI
+
+# Every push to main and every pull request. Nothing here needs a secret: the
+# suites run without a database, and the build needs no environment variables
+# (the app falls back to its production origins — see frontend/.env.example).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the run that is still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend — no-database suites
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # The no-database suites never start MongoDB; do not let the install
+      # script download a 100 MB binary they will not use.
+      MONGOMS_DISABLE_POSTINSTALL: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - name: Secret scan
+        run: npm run scan-secrets
+      - name: Every file parses
+        run: npm run check:syntax
+      - name: Tests
+        run: npm run test:ci
+      - name: Dependency advisories (high and above)
+        run: npm audit --audit-level=high
+
+  frontend:
+    name: Frontend — types, tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Types, parse gate, unit tests
+        run: npm run test:ci
+      - name: Production build
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+      # The unit tests check the policy that is built; this checks the policy
+      # that is served, against every page it is served with.
+      - name: Every served page matches its Content-Security-Policy
+        run: npm run verify:csp
+      - name: Dependency advisories (high and above)
+        run: npm audit --audit-level=high
+
+  legacy-gates:
+    name: Legacy gates
+    # phase5 (frontend wiring, polling, retry policy) and phase12 (security
+    # audit of the frontend and the controllers) failed on main: 6 and 3 checks.
+    # Both are fixed, so they now block — a regression in either is a
+    # regression in something a previous audit asked for.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      MONGOMS_DISABLE_POSTINSTALL: "1"
+      SUITES_TITLE: "Legacy gates"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      # phase5 is a wiring audit of the frontend and loads TypeScript from
+      # frontend/node_modules; without this it dies at require() and reports nothing.
+      - name: Frontend dependencies
+        run: npm ci
+        working-directory: frontend
+      - name: phase5 + phase12
+        run: npm run test:legacy
+
+  database-suites:
+    name: Database suites — report only
+    # These boot the real server against an in-memory MongoDB (downloaded on
+    # first use) and attack it. They have never run in CI, so they are reported
+    # rather than enforced until they are green — the testing stage owns that.
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      SUITES_TITLE: "Database suites — report only"
+      # A developer machine has a backend/.env; a runner does not, and the
+      # server refuses to boot without a JWT_SECRET. These are the values the
+      # suites that do not set their own would otherwise die for.
+      NODE_ENV: test
+      JWT_SECRET: ci-test-jwt-secret-placeholder
+      FRONTEND_URL: http://localhost:3100
+      GOOGLE_CLIENT_ID: ci-test-client-id
+      GOOGLE_CLIENT_SECRET: ci-test-client-secret-placeholder
+      GOOGLE_CALLBACK_URL: http://localhost:5000/api/auth/google/callback
+      REDIS_ENABLED: "false"
+      DISABLE_REMINDER_SCHEDULER: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - name: Role and authorization suites
+        run: npm run test:db
+      # Two more that need a database and have never run here: the scale test
+      # starts two real server processes against one Mongo, the recovery test
+      # restores a backup and proves it. Reported for now.
+      - name: Scale and recovery
+        run: node scripts/run-suites.js --keep-going tests/part7-scale.selftest.js tests/part7-recovery.selftest.js
+        env:
+          SUITES_TITLE: "Scale and recovery — report only"

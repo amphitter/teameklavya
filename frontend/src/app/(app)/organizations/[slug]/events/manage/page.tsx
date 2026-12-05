@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { ArrowLeft, BarChart3, CalendarDays, CalendarPlus, ExternalLink, Pencil, RotateCcw, Archive, Users } from "lucide-react";
 import { api } from "@/utils/api";
 import { Button } from "@/components/ui/button";

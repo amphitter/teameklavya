@@ -168,7 +168,7 @@ exports.requireEventManager = async (req, res, next) => {
     const verdict = await evaluateAccess(req.user.id, Boolean(req.session?.mfaVerified));
     if (!verdict.allowed) {
       const { message, mfaEnrolled } = refusal(verdict);
-      return res.status(403).json(errBody("MFA_REQUIRED", message, { mfaRequired: true, mfaEnrolled }));
+      return res.status(403).json(errBody(ERROR_CODES.MFA_REQUIRED, message, { mfaRequired: true, mfaEnrolled }));
     }
     req.managedEvent = event;
     next();

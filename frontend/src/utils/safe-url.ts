@@ -16,6 +16,9 @@
  */
 const ALLOWED = new Set(['http:', 'https:']);
 
+/** The map providers the frontend's policy allows in a frame. */
+const MAP_EMBED_HOSTS = new Set(["www.google.com", "maps.google.com"]);
+
 export function safeExternalUrl(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const raw = value.trim();
@@ -30,6 +33,29 @@ export function safeExternalUrl(value: unknown): string | null {
     const parsed = new URL(raw);
     if (!ALLOWED.has(parsed.protocol)) return null;
     if (!parsed.hostname) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A map embed URL for an <iframe src>.
+ *
+ * `event.venueIframeLink` is user-supplied, and an iframe is a sink: whatever
+ * the organiser typed is loaded in the visitor's page. The frontend's policy
+ * already restricts `frame-src` to the two Google Maps origins, and this
+ * mirrors that in code so a bad value renders no map instead of a frame the
+ * browser refuses — and so the rule still holds if the policy is ever
+ * relaxed. Returns null for anything that is not an https URL on those hosts.
+ */
+export function safeMapEmbedUrl(value: unknown): string | null {
+  const url = safeExternalUrl(value);
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:") return null;
+    if (!MAP_EMBED_HOSTS.has(parsed.hostname)) return null;
     return parsed.toString();
   } catch {
     return null;

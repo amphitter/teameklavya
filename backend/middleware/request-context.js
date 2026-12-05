@@ -13,19 +13,16 @@
 
 const crypto = require("crypto");
 const metrics = require("../services/metrics.service");
+const logger = require("../utils/logger");
 
-const LOG_LEVELS = { error: 0, warn: 1, info: 2, debug: 3 };
-const configuredLevel = LOG_LEVELS[String(process.env.LOG_LEVEL || "info").toLowerCase()] ?? LOG_LEVELS.info;
 const SLOW_MS = 1500;
 // Health checks fire constantly (monitoring) — keep them out of the console
 const QUIET_PATHS = new Set(["/api/health", "/"]);
 
+/* The access log goes through the shared logger, so it honours LOG_LEVEL,
+   gets the same redaction as every other line, and is silenced in tests. */
 function log(level, fields) {
-  if (LOG_LEVELS[level] > configuredLevel) return;
-  const line = JSON.stringify({ t: new Date().toISOString(), level, ...fields });
-  if (level === "error") console.error(line);
-  else if (level === "warn") console.warn(line);
-  else console.log(line);
+  logger.log(level, "request", fields);
 }
 
 function requestContext(req, res, next) {

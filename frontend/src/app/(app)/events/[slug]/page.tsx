@@ -1,6 +1,7 @@
 "use client";
 
-import { safeExternalUrl } from "@/utils/safe-url";
+import { safeExternalUrl, safeMapEmbedUrl } from "@/utils/safe-url";
+import { rememberRecentlyViewed } from "@/lib/recently-viewed";
 import { useEffect, useMemo, useState, useCallback } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -30,7 +31,7 @@ import {
   Target,
   Loader2,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { api } from "@/utils/api";
 import { SESSION_EVENT, ensureToken, isSignedIn } from "@/utils/session";
 import { trackFunnel } from "@/lib/funnel";
@@ -221,6 +222,22 @@ export default function EventDetailPage() {
     slug ? `/events/slug/${slug}` : null,
     { staleTime: 60_000 }
   );
+
+  /* The dashboard's "Recently viewed" is built from this: this device only,
+     and only the fields a card needs. */
+  useEffect(() => {
+    if (!event?._id) return;
+    rememberRecentlyViewed({
+      _id: event._id,
+      slug: event.slug || slug,
+      title: event.title,
+      bannerUrl: event.bannerUrl,
+      startDate: event.startDate,
+      venue: event.venue,
+    });
+    // Keyed on the event id: re-renders of the same event must not reorder it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [event?._id]);
 
   useEffect(() => {
     if (eventRes) {
@@ -544,6 +561,22 @@ export default function EventDetailPage() {
   };
   const cta = registerCta();
 
+  /* The meeting link is attendee information: it is in the registration
+     e-mail, and it appears here only for someone who has registered — not
+     for every visitor, who could otherwise share it. It is sanitised at the
+     sink as well as at write time, because a row written before the backend
+     guard existed is still a row. */
+  const onlineUrl = safeExternalUrl(event.onlineEventLink);
+  const joinOnline =
+    onlineUrl && userRegistered ? (
+      <Button variant="outline" asChild className="h-12 rounded-[12px] border-[#E4E9F4] bg-white text-[#0B1235] hover:border-[#2563FF] hover:bg-[#EFF6FF] dark:border-[#262626] dark:bg-black dark:text-[#ededed]">
+        <a href={onlineUrl} target="_blank" rel="noopener noreferrer">
+          <Video className="mr-2 h-4 w-4 text-[#7C3AED]" /> Join online
+        </a>
+      </Button>
+    ) : null;
+  const mapEmbedUrl = safeMapEmbedUrl(event.venueIframeLink);
+
   return (
     <>
       <SuccessCheckmark show={showSuccess} />
@@ -659,6 +692,7 @@ export default function EventDetailPage() {
                 <Button onClick={cta.action} disabled={cta.disabled} className="h-12 min-w-[140px] rounded-[12px] px-6 text-[14px] font-semibold shadow-[0px_8px_24px_rgba(37,99,255,0.25)] hover:shadow-[0px_10px_24px_rgba(108,53,255,0.35)] hover:brightness-[1.05] active:translate-y-px">
                   {(cta as any).loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading…</> : cta.label}
                 </Button>
+                {joinOnline}
                 {liveQuiz && (
                   <Link href={`/quiz/${liveQuiz._id}`} className="inline-flex h-12 items-center justify-center rounded-[12px] bg-[#0B1235] dark:bg-[#0a0a0a] border border-[#E4E9F4] dark:border-[#262626] px-6 text-[14px] font-semibold text-white hover:bg-[#111936] transition-colors">
                     Live quiz: {liveQuiz.title} →
@@ -761,7 +795,7 @@ export default function EventDetailPage() {
                 <h2 className="text-[20px] font-semibold tracking-[-0.01em] text-[#0B1235] dark:text-[#ededed]" style={{ fontFamily: "Inter, sans-serif" }}>Partners</h2>
                 <div className="mt-5 flex flex-wrap gap-3">
                   {event.partners.map((p, i) => (
-                    <a key={i} href={p.website || undefined} target={p.website ? "_blank" : undefined} rel="noopener noreferrer" className="flex min-w-0 items-center gap-3 rounded-[12px] border border-[#E4E9F4] bg-[#F8FAFF] dark:border-[#262626] dark:bg-black px-4 py-3 transition-colors hover:border-[#2563FF]/40 hover:bg-[#EFF6FF] dark:hover:bg-[#171717]">
+                    <a key={i} href={safeExternalUrl(p.website) ?? undefined} target={safeExternalUrl(p.website) ? "_blank" : undefined} rel="noopener noreferrer" className="flex min-w-0 items-center gap-3 rounded-[12px] border border-[#E4E9F4] bg-[#F8FAFF] dark:border-[#262626] dark:bg-black px-4 py-3 transition-colors hover:border-[#2563FF]/40 hover:bg-[#EFF6FF] dark:hover:bg-[#171717]">
                       {p.logoUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={getImageUrl(p.logoUrl)} alt={p.name} className="h-8 w-8 shrink-0 rounded object-contain" />
@@ -778,11 +812,11 @@ export default function EventDetailPage() {
               </section>
             )}
 
-            {event.eventType !== "online" && event.venueIframeLink && (
+            {event.eventType !== "online" && mapEmbedUrl && (
               <section className="rounded-[1.125rem] border border-[#E4E9F4] bg-white p-6 shadow-[0px_4px_16px_rgba(24,39,75,0.04)] dark:border-[#262626] dark:bg-[#0a0a0a]">
                 <h2 className="text-[20px] font-semibold tracking-[-0.01em] text-[#0B1235] dark:text-[#ededed]" style={{ fontFamily: "Inter, sans-serif" }}>Location</h2>
                 <div className="mt-4 overflow-hidden rounded-[1rem] border border-[#E4E9F4] dark:border-[#262626]">
-                  <iframe src={event.venueIframeLink} className="h-64 w-full border-0" loading="lazy" referrerPolicy="no-referrer-when-downgrade" title={`Map of ${event.venue || event.title}`} />
+                  <iframe src={mapEmbedUrl} className="h-64 w-full border-0" loading="lazy" referrerPolicy="no-referrer-when-downgrade" title={`Map of ${event.venue || event.title}`} />
                 </div>
                 {event.venue && <p className="mt-3 flex items-center gap-1.5 break-words text-[13px] text-[#64709A] dark:text-[#a1a1aa]"><MapPin className="h-4 w-4 shrink-0 text-[#7C3AED]" /> {event.venue}</p>}
               </section>
@@ -816,7 +850,7 @@ export default function EventDetailPage() {
                 <div className="space-y-4">
                   <div className="flex items-center justify-between text-[14px]">
                     <span className="font-medium text-[#0B1235] dark:text-[#ededed]">Price</span>
-                    <span className={cn("rounded-full px-3 py-1 text-[12px] font-semibold", isFree ? "bg-[#E8F9EE] text-[#16a34a] dark:bg-[#052e16] dark:text-[#22c55e]" : "bg-[#EFF6FF] text-[#2563FF] dark:bg-[#0f172a] dark:text-[#3b82f6]")}>{isFree ? "Free" : `₹${event.price}`}</span>
+                    <span className={cn("rounded-full px-3 py-1 text-[12px] font-semibold", isFree ? "bg-[#E8F9EE] text-[#166534] dark:bg-[#052e16] dark:text-[#22c55e]" : "bg-[#EFF6FF] text-[#2563FF] dark:bg-[#0f172a] dark:text-[#3b82f6]")}>{isFree ? "Free" : `₹${event.price}`}</span>
                   </div>
                   {capacity.max !== null && (
                     <div className="flex items-center justify-between text-[14px]">
@@ -847,6 +881,7 @@ export default function EventDetailPage() {
                   <Button onClick={cta.action} disabled={cta.disabled} className="w-full h-12 rounded-[12px] text-[14px] font-semibold shadow-[0px_8px_24px_rgba(37,99,255,0.25)] hover:shadow-[0px_10px_24px_rgba(108,53,255,0.35)]">
                     {(cta as any).loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading…</> : cta.label}
                   </Button>
+                  {joinOnline && <div className="mt-3">{joinOnline}</div>}
                   {userTicket && (
                     <Button variant="outline" className="mt-3 w-full h-12 rounded-[12px] border-[#E4E9F4] bg-white text-[#0B1235] hover:border-[#2563FF] hover:bg-[#EFF6FF] dark:border-[#262626] dark:bg-black dark:text-[#ededed]" onClick={() => setShowTicketModal(true)}>
                       <QrCode className="mr-2 h-4 w-4" /> View Ticket
@@ -942,7 +977,7 @@ export default function EventDetailPage() {
               </div>
               <p className="mt-3 break-all text-[12px] text-[#64709A] dark:text-[#a1a1aa]">Ticket ID: <span className="font-mono font-semibold text-[#0B1235] dark:text-[#ededed]">{userTicket.token.slice(0, 12).toUpperCase()}</span></p>
               {userTicket.checkedIn ? (
-                <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#E8F9EE] border border-[#86EFAC]/50 px-3 py-1 text-[12px] font-semibold text-[#16a34a]"><CheckCircle2 className="h-3.5 w-3.5" /> Checked in</span>
+                <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#E8F9EE] border border-[#86EFAC]/50 px-3 py-1 text-[12px] font-semibold text-[#166534] dark:text-[#22c55e]"><CheckCircle2 className="h-3.5 w-3.5" /> Checked in</span>
               ) : (
                 <span className="mt-3 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] px-3 py-1 text-[12px] font-semibold text-[#2563FF]">Active — show at entry</span>
               )}

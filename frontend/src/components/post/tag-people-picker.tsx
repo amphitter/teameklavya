@@ -78,7 +78,7 @@ export function TagPeoplePicker({
                 type="button"
                 onClick={() => onToggle(p)}
                 aria-label={`Remove ${p.username || p.firstName}`}
-                className="flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary"
+                className="flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-[#1D4ED8] dark:text-primary"
               >
                 @{p.username || p.firstName}
                 <X className="h-3 w-3" />

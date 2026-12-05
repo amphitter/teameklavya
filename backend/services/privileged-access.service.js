@@ -17,6 +17,7 @@
  */
 const User = require("../models/user.model");
 const OrganizationMembership = require("../models/organizationMembership.model");
+const { ERROR_CODES } = require("../utils/app-error");
 const { isSuperAdminEmail } = require("./ownership.service");
 
 /** Org roles that can manage an event (matches event-permissions.service.js). */
@@ -98,7 +99,7 @@ function refusal(verdict) {
 }
 
 function errorBody(message, extra = {}) {
-  return { success: false, message, error: { code: "MFA_REQUIRED", message }, ...extra };
+  return { success: false, message, error: { code: ERROR_CODES.MFA_REQUIRED, message }, ...extra };
 }
 
 /**

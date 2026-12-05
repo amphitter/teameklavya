@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import {
   BarChart3,
   CalendarDays,
@@ -227,7 +227,7 @@ export default function EventManagementPage() {
                 <span className="h-1.5 w-1.5 animate-live-pulse rounded-full bg-white" /> LIVE NOW
               </span>
             ) : status === "upcoming" ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-[11px] font-bold text-white">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-solid px-3 py-1 text-[11px] font-bold text-white">
                 <CalendarDays className="h-3 w-3" /> UPCOMING
               </span>
             ) : (

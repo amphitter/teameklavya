@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { MessageCircle } from "lucide-react";
 import { useSessionUser } from "@/components/shell/use-session-user";
 import { prefetchInbox, refreshUnread, useUnread } from "@/hooks/use-messages";
 import { useDmSocket } from "@/hooks/use-dm-socket";
+import { usePolling } from "@/lib/query";
 import { cn } from "@/lib/utils";
 
 /**
@@ -15,11 +16,12 @@ import { cn } from "@/lib/utils";
  * subscription instead of its own 30-second poll. Before this, a message
  * could sit unreported for half a minute and the badge kept asking the server
  * even while the user was mid-conversation. Now it is written the instant the
- * `dm:message` event lands, and the poll is gone entirely — so an idle tab
- * makes zero requests where it used to make 120 an hour.
+ * `dm:message` event lands, and while the socket is up an idle tab makes zero
+ * requests where it used to make 120 an hour.
  *
  * `refreshUnread()` still runs once on mount and on every reconnect, because
- * events that fired while the socket was down are not replayed (§28).
+ * events that fired while the socket was down are not replayed (§28). And
+ * while the socket is DOWN it is re-read on a slow adaptive poll — see below.
  */
 export function MessagesNavLink() {
   const { user, ready } = useSessionUser();
@@ -32,7 +34,7 @@ export function MessagesNavLink() {
    * `useDmSocket` attaches its handlers once per app, so mounting it here
    * and on the messages pages is not two subscriptions — the second call is
    * a no-op that only reads connection state. */
-  useDmSocket();
+  const { connection } = useDmSocket();
 
   useEffect(() => {
     if (!user) return;
@@ -42,12 +44,38 @@ export function MessagesNavLink() {
     prefetchInbox();
   }, [user]);
 
+  /* Safety net for a socket that cannot stay up.
+   *
+   * A websocket can be down for reasons this app cannot fix: a proxy that
+   * drops upgrades, a captive portal, a tunnel. With events as the only path
+   * the badge would then never move again, and "no news" looks exactly like
+   * "no messages". So the count is re-read only while the socket is not
+   * online — every 30 s, stretching to two minutes when nothing changes
+   * (usePolling), paused in a hidden tab. A connected tab still makes none. */
+  const { reportResult } = usePolling(
+    () => {
+      void refreshUnread();
+    },
+    {
+      intervalMs: 30_000,
+      maxIntervalMs: 120_000,
+      enabled: Boolean(user) && connection !== "online",
+    }
+  );
+  const lastUnread = useRef(unread);
+  useEffect(() => {
+    reportResult(unread !== lastUnread.current);
+    lastUnread.current = unread;
+  }, [unread, reportResult]);
+
   if (ready && !user) return null;
 
   return (
     <Link
       href="/messages"
-      aria-label={`Messages${unread ? ` (${unread} unread)` : ""}`}
+      /* "Messages 2 unread", not "Messages (2 unread)": the badge's number is
+         visible text and has to appear in the name as a whole (WCAG 2.5.3). */
+      aria-label={unread ? `Messages ${unread} unread` : "Messages"}
       /* P0 fix — this was `hidden ... sm:flex`, so the only way to reach
          Messages was gone on every phone. §32 asks for a top-right header
          entry on mobile while the bottom nav stays

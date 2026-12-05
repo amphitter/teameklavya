@@ -9,6 +9,10 @@ const mongoose = require("mongoose");
 const ipRestrictionSchema = new mongoose.Schema(
   {
     ip: { type: String, required: true, index: true }, // can be CIDR or single IP
+    // The network `ip` counts against (utils/ip-key): the address itself for
+    // IPv4, the /56 for IPv6. Lookups match either, so a restriction on one
+    // IPv6 address still holds for the rest of its /56. Null for CIDR input.
+    network: { type: String, default: null, index: true },
     reason: { type: String, required: true },
     source: { type: String, enum: ["auto", "manual"], default: "auto" },
     category: { type: String, default: "abuse" },

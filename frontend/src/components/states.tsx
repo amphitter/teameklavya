@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { AlertCircle, CalendarSearch, Lock, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export function PageLoader({ label = "Loading…" }: { label?: string }) {
   return (
@@ -116,9 +117,8 @@ export function ErrorState({
   );
 }
 
-export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn("shimmer rounded-[10px] bg-muted", className)} />;
-}
+/* Re-exported, not redefined: there is one Skeleton (components/ui/skeleton). */
+export { Skeleton };
 
 /**
  * Account-only page reached without a session.

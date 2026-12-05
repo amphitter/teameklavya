@@ -6,8 +6,8 @@ const jwt = require('jsonwebtoken');
 const sessionService = require('../services/session.service');
 const mfaService = require('../services/mfa.service');
 const signinAlert = require('../services/signin-alert.service');
-const { ISSUER, AUDIENCE, accessTokenSeconds } = require('../utils/tokens');
-const { setRefreshCookie } = require('../utils/cookies');
+const { ISSUER, OAUTH_CODE_AUDIENCE, accessTokenSeconds } = require('../utils/tokens');
+const { setRefreshCookie, parseCookies } = require('../utils/cookies');
 const User = require('../models/user.model');
 const { isSuperAdminUser } = require('../services/ownership.service');
 const { frontendBaseUrl } = require('../utils/frontend-url');
@@ -24,8 +24,56 @@ function requireGoogleOAuth(req, res, next) {
   });
 }
 
+/* ── state (login CSRF) ───────────────────────────────────────────────────
+ * Without `state`, an attacker can finish a sign-in of THEIR OWN Google
+ * account and feed the callback URL to a victim (an image tag, a link, a
+ * redirect): the victim's browser follows it, the one-time code lands in the
+ * victim's tab, and the victim's session silently becomes the attacker's
+ * account — from then on everything the victim does, they do as the attacker.
+ * `state` ties the callback to a value only the browser that started the flow
+ * has: an unpredictable token in an HttpOnly cookie, compared on return and
+ * then deleted, so it works once.
+ *
+ * SameSite=Lax is enough: Google's redirect back is a top-level GET
+ * navigation, which Lax allows; a cross-site POST or subresource request
+ * never carries the cookie.
+ */
+const OAUTH_STATE_COOKIE = 'eh_oauth_state';
+const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+const stateCookieOptions = () => ({
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: 'lax',
+  path: '/api/auth/google',
+  maxAge: OAUTH_STATE_TTL_MS,
+});
+
+function verifyOAuthState(req, res, next) {
+  const expected = parseCookies(req.headers?.cookie)[OAUTH_STATE_COOKIE];
+  const received = typeof req.query.state === 'string' ? req.query.state : '';
+  const matches =
+    typeof expected === 'string' &&
+    expected.length >= 32 &&
+    received.length === expected.length &&
+    crypto.timingSafeEqual(Buffer.from(received), Buffer.from(expected));
+
+  if (!matches) {
+    res.clearCookie(OAUTH_STATE_COOKIE, { path: '/api/auth/google' });
+    return res.status(400).json({
+      success: false,
+      message: 'Google sign-in could not be verified. Please start again from the sign-in page.',
+    });
+  }
+  res.clearCookie(OAUTH_STATE_COOKIE, { path: '/api/auth/google' });
+  return next();
+}
+
 // Start Google OAuth flow
-router.get('/google', requireGoogleOAuth, passport.authenticate('google', { scope: ['profile', 'email'], session: false }));
+router.get('/google', requireGoogleOAuth, (req, res, next) => {
+  const state = crypto.randomBytes(32).toString('hex');
+  res.cookie(OAUTH_STATE_COOKIE, state, stateCookieOptions());
+  return passport.authenticate('google', { scope: ['profile', 'email'], session: false, state })(req, res, next);
+});
 
 // Google OAuth callback.
 // SECURITY: we never put a long-lived session token in the URL.
@@ -35,12 +83,13 @@ router.get('/google', requireGoogleOAuth, passport.authenticate('google', { scop
 // at /api/auth) — "/auth/google/fail" used to send the user to a 404.
 router.get('/google/callback',
   requireGoogleOAuth,
+  verifyOAuthState,
   passport.authenticate('google', { failureRedirect: '/api/auth/google/fail', session: false }),
   (req, res) => {
     const code = jwt.sign(
       { purpose: 'oauth_code', id: req.user._id, role: req.user.role, jti: crypto.randomUUID() },
       process.env.JWT_SECRET,
-      { expiresIn: '2m', issuer: ISSUER, audience: AUDIENCE }
+      { expiresIn: '2m', issuer: ISSUER, audience: OAUTH_CODE_AUDIENCE }
     );
     const redirectUrl = `${frontendBaseUrl()}/oauth-callback?code=${code}`;
     res.redirect(redirectUrl);
@@ -55,7 +104,9 @@ router.post('/google/exchange', async (req, res) => {
       return res.status(400).json({ success: false, message: 'code is required' });
     }
 
-    const decoded = jwt.verify(code, process.env.JWT_SECRET, { issuer: ISSUER, audience: AUDIENCE });
+    // The audience is the exchange's own: an access token (or anything else
+    // signed with this key for another audience) is refused here by `aud`.
+    const decoded = jwt.verify(code, process.env.JWT_SECRET, { issuer: ISSUER, audience: OAUTH_CODE_AUDIENCE });
     if (decoded.purpose !== 'oauth_code' || !decoded.jti) {
       return res.status(400).json({ success: false, message: 'Invalid code' });
     }

@@ -14,6 +14,7 @@
  */
 const { expandOrigins } = require("../config/cors-origins");
 const { REFRESH_TOKEN_TTL_DAYS } = require("./tokens");
+const { ERROR_CODES } = require("./app-error");
 
 const REFRESH_COOKIE = "eh_refresh";
 
@@ -72,12 +73,12 @@ function readRefreshCookie(req) {
 function requireSameOrigin(req, res, next) {
   const origin = req.headers?.origin;
   if (origin && !allowedOrigins.has(origin)) {
-    return res.status(403).json({ success: false, code: "CSRF_ORIGIN", message: "Origin not allowed" });
+    return res.status(403).json({ success: false, code: ERROR_CODES.CSRF_ORIGIN, message: "Origin not allowed" });
   }
   if (req.headers?.["x-requested-with"] !== "XMLHttpRequest") {
     return res.status(403).json({
       success: false,
-      code: "CSRF_HEADER",
+      code: ERROR_CODES.CSRF_HEADER,
       message: "X-Requested-With: XMLHttpRequest is required",
     });
   }

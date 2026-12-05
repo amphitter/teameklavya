@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PageLoader, ErrorState } from "@/components/states";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 export default function CaseDetailPage() {
   const { id } = useParams() as { id: string };

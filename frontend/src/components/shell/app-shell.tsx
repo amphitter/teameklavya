@@ -4,7 +4,7 @@ import { SearchBar } from "@/components/search/search-bar";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import {
   Bell,
   Building2,
@@ -47,6 +47,8 @@ import { AccountMenu, AccountAvatar } from "@/components/shell/account-menu";
 import { cn } from "@/lib/utils";
 import { ComposerProvider, useComposer } from "@/components/post/composer-provider";
 import { MessagesNavLink } from "@/components/shell/messages-link";
+import { CommandBar, CommandBarFab, CommandBarTrigger } from "@/components/shell/command-bar";
+import { OfflineBanner } from "@/components/shell/offline-banner";
 import { UserAvatar } from "@/components/user-avatar";
 import { api } from "@/utils/api";
 import { useSignedIn } from "@/utils/session";
@@ -70,6 +72,7 @@ type NavItem = {
 
 const MAIN_NAV: NavItem[] = [
   { name: "Home", href: "/", icon: Home, exact: true },
+  { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard, private: true },
   { name: "Explore", href: "/explore", icon: Compass },
   { name: "Events", href: "/events", icon: CalendarDays },
   { name: "Communities", href: "/communities", icon: UsersRound },
@@ -285,7 +288,7 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
                   className={cn(
                     "flex items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-medium transition-colors",
                     isActive(item)
-                      ? "bg-primary/10 font-semibold text-primary"
+                      ? "bg-primary/10 font-semibold text-[#1D4ED8] dark:text-primary"
                       : "text-muted-foreground hover:bg-muted hover:text-foreground"
                   )}
                 >
@@ -300,7 +303,7 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
               by a sidebar link */}
           {showAccountNav && (
             <>
-              <p className="mb-1.5 mt-6 px-3.5 text-[11px] font-bold uppercase tracking-widest text-muted-foreground/70">
+              <p className="mb-1.5 mt-6 px-3.5 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
                 My events
               </p>
               <ul className="space-y-0.5">
@@ -311,7 +314,7 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
                       className={cn(
                         "flex items-center gap-3 rounded-lg px-3.5 py-2 text-[13px] font-medium transition-colors",
                         pathname.startsWith(item.match)
-                          ? "bg-primary/10 font-semibold text-primary"
+                          ? "bg-primary/10 font-semibold text-[#1D4ED8] dark:text-primary"
                           : "text-muted-foreground hover:bg-muted hover:text-foreground"
                       )}
                     >
@@ -327,7 +330,7 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
           {/* COMMUNITIES — only real follows */}
           {communities.length > 0 && (
             <>
-              <p className="mb-1.5 mt-6 px-3.5 text-[11px] font-bold uppercase tracking-widest text-muted-foreground/70">
+              <p className="mb-1.5 mt-6 px-3.5 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
                 Communities
               </p>
               <ul className="space-y-0.5">
@@ -338,7 +341,7 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
                       className={cn(
                         "flex items-center gap-3 rounded-lg px-3.5 py-2 text-[13px] font-medium transition-colors",
                         pathname === `/organizations/${org.slug}`
-                          ? "bg-primary/10 font-semibold text-primary"
+                          ? "bg-primary/10 font-semibold text-[#1D4ED8] dark:text-primary"
                           : "text-muted-foreground hover:bg-muted hover:text-foreground"
                       )}
                     >
@@ -413,6 +416,7 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
           <div className="flex h-14 items-center gap-3 px-4 sm:px-6">
             {/* Global search (Phase 11) — live dropdown + full page */}
             <SearchBar />
+            <CommandBarTrigger className="shrink-0" />
 
             <div className="ml-auto flex items-center gap-1 sm:ml-0">
               {/* Inbox at topmost right corner — replaces the alert/bell.
@@ -444,10 +448,14 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
                   <AccountMenu>
                     <button
                       type="button"
-                      aria-label="Account menu"
+                      /* Named by its content, not by aria-label: the avatar's
+                         initials are visible text, and a voice-control user
+                         says what they see. With aria-label="Account menu" the
+                         name did not contain them (WCAG 2.5.3). */
                       className="ml-1 rounded-full ring-offset-2 transition-all hover:ring-2 hover:ring-primary/40"
                     >
                       <AccountAvatar />
+                      <span className="sr-only">Account menu</span>
                     </button>
                   </AccountMenu>
                 ) : (
@@ -469,6 +477,7 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
          * /messages the shell contributes NO padding and the page computes
          * its own height against the real viewport. */}
         <main className={cn(isMessagesRoute ? "pb-0" : "pb-[calc(4.5rem+env(safe-area-inset-bottom))] sm:pb-10 lg:pb-12")}>
+          <OfflineBanner />
           {children}
         </main>
       </div>
@@ -540,7 +549,9 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
             <AccountMenu>
               <button
                 type="button"
-                aria-label="Profile menu"
+                /* Named by its content ("AR Profile menu"), not by an
+                   aria-label that left the avatar's initials out of the name
+                   (WCAG 2.5.3) — same fix as the desktop account button. */
                 className={cn(
                   "relative flex min-w-0 flex-col items-center justify-center gap-0.5 pb-1.5 pt-2 transition-colors",
                   pathname.startsWith("/user/profile") ||
@@ -557,6 +568,7 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
                   <AccountAvatar size={20} />
                 </span>
                 <span className="max-w-full truncate px-0.5 text-[10px] font-semibold">Profile</span>
+                <span className="sr-only">menu</span>
               </button>
             </AccountMenu>
           ) : (
@@ -564,6 +576,13 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
           )}
         </div>
       </nav>
+
+      {/* ⌘K from any route. Mounted once, at the root of the chrome, so its
+          shortcut listener is never duplicated by a page that re-renders. */}
+      <CommandBar />
+      {/* The phone's way into the same bar — except inside a conversation,
+          where the composer sits at the bottom edge. */}
+      <CommandBarFab className={isChatRoute ? "hidden" : undefined} />
     </div>
   );
 }

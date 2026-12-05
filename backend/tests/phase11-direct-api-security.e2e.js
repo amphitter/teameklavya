@@ -17,7 +17,7 @@ process.env.GOOGLE_CALLBACK_URL = "http://localhost/callback";
 process.env.REDIS_ENABLED = "false";
 process.env.RATE_LIMIT_DISABLED = "1";
 
-const jwt = require("jsonwebtoken");
+const { sessionTokenFor } = require("./helpers/session-token");
 const { io } = require("socket.io-client");
 const { MongoMemoryServer } = require("mongodb-memory-server");
 const mongoose = require("mongoose");
@@ -49,16 +49,10 @@ function check(label, condition, detail = "") {
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function tokenFor(user, claims = {}) {
-  return jwt.sign(
-    { id: String(user._id), role: user.role || "user", purpose: "auth", ...claims },
-    process.env.JWT_SECRET,
-    { expiresIn: "1h" }
-  );
-}
+const tokenFor = (user) => sessionTokenFor(user);
 
 async function request(base, path, { user, token, method = "GET", body } = {}) {
-  const bearer = token || (user ? tokenFor(user) : null);
+  const bearer = token || (user ? await tokenFor(user) : null);
   const response = await fetch(`${base}${path}`, {
     method,
     headers: {
@@ -280,9 +274,9 @@ async function makeEvent({ slug, owner, visibility, liveState = "PUBLISHED" }) {
     check("private Event manager retains full results access", ownerResults.status === 200 && Array.isArray(ownerResults.data.activities));
 
     console.log("\n═══ Socket.IO display mode enforces private Event eligibility ═══");
-    const outsiderDisplayJoin = await joinDisplay(tokenFor(outsider), String(privateLiveEvent._id));
+    const outsiderDisplayJoin = await joinDisplay(await tokenFor(outsider), String(privateLiveEvent._id));
     check("display-mode Socket.IO join rejects an unregistered private Event caller", outsiderDisplayJoin.ok === false);
-    const attendeeDisplayJoin = await joinDisplay(tokenFor(attendee), String(privateLiveEvent._id));
+    const attendeeDisplayJoin = await joinDisplay(await tokenFor(attendee), String(privateLiveEvent._id));
     check("registered private Event attendee retains read-only display access", attendeeDisplayJoin.ok === true && attendeeDisplayJoin.role === "display");
 
     console.log(`\nPhase 11 direct-API security self-test: ${passed}/${checks} checks passed.`);

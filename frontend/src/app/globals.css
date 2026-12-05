@@ -48,7 +48,11 @@
 
   /* ── Text ───────────────────────────────────────────────── */
   --color-on-surface: #12193c;
-  --color-on-surface-variant: #64709a; /* secondary labels, timestamps */
+  /* #5c6891, not #64709a: the lighter value passed on white (4.85:1) but fell
+     to 4.16–4.39:1 on the tinted surfaces this colour actually sits on — the
+     muted pill, surface-container tabs, the error card. This is ≥4.68:1 on all
+     of them and 5.46:1 on white. */
+  --color-on-surface-variant: #5c6891; /* secondary labels, timestamps */
   --color-outline: #737687;
   --color-outline-variant: #e4e9f4; /* structural separators */
 
@@ -62,6 +66,10 @@
   --color-popover: var(--color-surface-container-lowest);
   --color-popover-foreground: var(--color-on-surface);
   --color-primary: var(--color-brand);
+  /* The fill behind WHITE text. Same as primary in light mode; in dark mode
+     primary brightens to #3b82f6 for contrast on black, which is too light
+     for white text (3.67:1), so the solid fill deepens instead. */
+  --color-primary-solid: var(--color-brand);
   --color-primary-foreground: #ffffff;
   --color-secondary: var(--color-purple);
   --color-secondary-foreground: #ffffff;
@@ -75,9 +83,13 @@
 
   --color-destructive: #ba1a1a;
   --color-destructive-foreground: #ffffff;
-  --color-success: #16a34a;
+  /* #15803d and #b45309, not #16a34a and #d97706: the brighter values are
+     fine for an icon or a bar (3:1) but only 3.0–3.2:1 as text — on white and
+     on their own light tints, which is exactly where status badges use them.
+     These are 5.0:1 on white and 4.6:1 on the tint. */
+  --color-success: #15803d;
   --color-success-light: #e8f9ee;
-  --color-warning: #d97706;
+  --color-warning: #b45309;
   --color-warning-light: #fdf3e3;
 
   /* ── Elevation — cool indigo ambient, per DESIGN.md ──────── */
@@ -115,6 +127,7 @@
   --color-popover: #121212;
   --color-popover-foreground: #ededed;
   --color-primary: #3b82f6;
+  --color-primary-solid: #2563EB; /* white on this is 5.17:1 */
   --color-primary-foreground: #000000;
   --color-secondary: #1a1a1a;
   --color-secondary-foreground: #ededed;
@@ -170,6 +183,42 @@ body {
 
 ::selection {
   background: color-mix(in srgb, var(--color-primary) 18%, transparent);
+}
+
+/* ── Base: controls and focus ──────────────────────────────
+   Inside @layer base on purpose. Tailwind's utilities layer sits above it, so
+   any component class (border-[#E4E9F4], focus-visible:ring-2, …) still
+   wins, while a raw <select>, <textarea> or content link that carries no
+   classes gets the design system's defaults instead of the browser's. */
+@layer base {
+  /* One focus ring for everything focusable. A keyboard user tabbing through
+     a native select, a textarea or a link in a paragraph used to see the
+     browser default on some, nothing on others, and a 3px blue glow on the
+     rest. :where() keeps the specificity at zero, so the components that
+     define their own focus treatment are untouched. */
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  /* Fifteen <select>s and twenty-four <textarea>s are hand-rolled across the
+     app. They keep their own classes; the ones that set none inherit these. */
+  :where(select, textarea) {
+    border: 1px solid var(--color-input);
+    border-radius: var(--radius-control);
+    background-color: var(--color-card);
+    color: var(--color-foreground);
+    font-family: inherit;
+    /* 16px, not 15: iOS Safari zooms the page when a focused field is
+       smaller, and the user has to pinch back out. */
+    font-size: 1rem;
+    line-height: 1.5;
+    padding: 0.625rem 0.875rem;
+  }
+  :where(textarea) {
+    min-height: 6rem;
+    resize: vertical;
+  }
 }
 
 /* ── Signature utilities ─────────────────────────────────── */

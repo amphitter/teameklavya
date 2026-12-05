@@ -16,7 +16,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import {
   BellRing,
   Check,
@@ -380,7 +380,7 @@ export default function SettingsPage() {
             </div>
           </div>
           {!canHideFromDiscovery && (
-            <p className="mt-2 text-[11px] text-amber-600 dark:text-amber-400">
+            <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-400">
               You need an approved organization where you are owner, admin, or event manager to use this setting.
             </p>
           )}

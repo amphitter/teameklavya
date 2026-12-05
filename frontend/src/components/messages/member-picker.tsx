@@ -154,7 +154,7 @@ export function MemberPicker({ meId, lockedIds = [], selected, onChange, busy }:
             className={cn(
               "min-h-[44px] flex-1 touch-manipulation rounded-full px-3 text-[13px] font-semibold transition-colors",
               source === t.id
-                ? "bg-primary text-white"
+                ? "bg-primary-solid text-white"
                 : "bg-surface-container text-on-surface-variant hover:text-on-surface"
             )}
           >
@@ -222,7 +222,7 @@ export function MemberPicker({ meId, lockedIds = [], selected, onChange, busy }:
             <button
               type="button"
               onClick={() => void load(1, false)}
-              className="mt-2 rounded-full bg-primary px-3 py-1.5 text-[12px] font-semibold text-white"
+              className="mt-2 rounded-full bg-primary-solid px-3 py-1.5 text-[12px] font-semibold text-white"
             >
               Try again
             </button>
@@ -267,7 +267,7 @@ export function MemberPicker({ meId, lockedIds = [], selected, onChange, busy }:
                         <span
                           className={cn(
                             "flex h-6 w-6 shrink-0 items-center justify-center rounded-full border",
-                            on || isLocked ? "border-primary bg-primary text-white" : "border-outline-variant"
+                            on || isLocked ? "border-primary bg-primary-solid text-white" : "border-outline-variant"
                           )}
                           aria-hidden
                         >

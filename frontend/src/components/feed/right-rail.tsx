@@ -68,7 +68,7 @@ function OrgFollowPill({ orgId }: { orgId: string }) {
       className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
         following
           ? "border-border bg-muted text-muted-foreground"
-          : "border-primary/30 bg-primary/10 text-primary hover:bg-primary/20"
+          : "border-primary/30 bg-primary/10 text-[#1D4ED8] dark:text-primary hover:bg-primary/20"
       }`}
     >
       {following ? "Following" : "Follow"}

@@ -335,6 +335,75 @@ and an account gets at most `SIGNIN_ALERT_MAX_PER_HOUR` alerts an hour. Only
 the network of an address is stored (IPv4 /24, IPv6 /48), never the address.
 The alert never blocks a sign-in.
 
+### Headers, and what a page may run
+
+The frontend sends a Content-Security-Policy enforced with a per-request
+nonce. A page may run its own bundles and the inline scripts Next.js renders
+(which carry the nonce) — nothing else. That is the point of the nonce: an
+injected `<script>`, an `onerror=` attribute and a `javascript:` URL all lack
+one, so none of them runs. Everything else is closed too: `object-src 'none'`,
+`base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'self'`, and
+connections only to the app itself and the API (HTTP and WebSocket), so a
+script that did run has nowhere to send data.
+
+A nonce can only be put on a script while the page is being rendered, so pages
+are rendered per request rather than prerendered. That is the cost; the
+alternative (`'unsafe-inline'`) would allow exactly the injection the policy
+exists to stop. `CSP_MODE=report-only` sends the same policy without blocking
+anything, `CSP_MODE=off` removes it, and `ALLOW_FRAMING=1` allows embedding
+for a preview shown inside another page.
+
+The API origin answers with `default-src 'none'`. It serves data, never a
+page; if anything ever makes a browser render a document there, that document
+can load nothing.
+
+### Metadata in uploads
+
+Every image is stripped of its metadata before it reaches a storage provider:
+EXIF (place, time, device, owner), XMP, comments, and anything appended after
+the end of the image. The removal is structural — the compressed pixels are
+copied through untouched, so the picture is not re-encoded. A file whose
+structure cannot be walked end to end is refused, because a file we cannot
+read is a file we cannot vouch for.
+
+### Who may touch what
+
+Authorization is four questions, asked in this order, and each one is
+answered by the server from its own data:
+
+1. **Is there a session?** `requireAuth` verifies the access token, then
+   checks that the session it was minted for is still alive and that the
+   account is neither banned nor suspended. The role inside the token is a
+   hint for the interface; it decides nothing.
+2. **Is it an administrator?** `requireAdmin` re-reads the account. The
+   permanent super admin passes without the role; `requireSuperAdmin` admits
+   nobody else.
+3. **May this user manage this event?** `requireEventManager` resolves the
+   event id from the path (or the body, on the two routes that have no event
+   in the path) and asks `event-permissions.service.canManageEvent`: the
+   user who owns the event, a platform admin, or an active OWNER / ADMIN /
+   EVENT_MANAGER of the organization that owns it. An explicit membership row
+   wins over the legacy `managers[]` array, so a revoked manager stays
+   revoked. An owner who has switched MFA on manages events only from a
+   session that answered the second factor.
+4. **Does the record belong to that event?** A ticket, an activity or a
+   question is reached through its own id, so the middleware cannot see the
+   event. Those controllers load the record, then ask the same question again
+   (`ticket.controller.managedEventOrRespond`,
+   `activity.controller.loadActivityOr404` and friends). A route that adds a
+   new way in has to do the same.
+
+`tests/authorization.selftest.js` holds this in place without a database: it
+reads every router for the guards in front of each endpoint, checks three
+reviewed lists (what is public, what is event-scoped, what is admin) for exact
+equality, and drives the guards and the three controllers above over real HTTP
+against an in-memory store built from the real schemas. It is part of
+`npm run test:ci`, so it runs on every pull request.
+
+The cron endpoints are the exception to "a session": they are called by a
+scheduler, not a browser, and `CRON_SECRET` is their credential. It is required
+in production; a server without one answers 503 and says so.
+
 ### What is never logged
 
 Passwords, OTPs, TOTP secrets, recovery codes, challenge tokens, tokens and

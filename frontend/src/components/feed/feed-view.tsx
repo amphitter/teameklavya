@@ -581,7 +581,7 @@ export function FeedView() {
                   onClick={() => selectTab(t.id)}
                   className={
                     tab === t.id
-                      ? "inline-flex h-9 items-center justify-center rounded-full bg-[#3b82f6] px-5 text-[13px] font-medium text-white shadow-[0_2px_8px_rgba(59,130,246,0.3)] transition-all dark:shadow-[0_0_20px_rgba(59,130,246,0.15)]"
+                      ? "inline-flex h-9 items-center justify-center rounded-full bg-[#2563EB] px-5 text-[13px] font-medium text-white shadow-[0_2px_8px_rgba(59,130,246,0.3)] transition-all dark:shadow-[0_0_20px_rgba(59,130,246,0.15)]"
                       : "inline-flex h-9 items-center justify-center rounded-full border border-border bg-card px-5 text-[13px] font-medium text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground dark:border-[#232326] dark:bg-[#121214] dark:text-[#a1a1aa] dark:hover:border-[#2a2a30] dark:hover:text-white"
                   }
                 >

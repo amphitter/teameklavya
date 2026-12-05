@@ -10,6 +10,7 @@ const Comment = require("../models/comment.model");
 const Event = require("../models/event.model");
 const { ERROR_CODES } = require("../utils/app-error");
 const { checkAbuse, getClientIp } = require("../services/abuse.service");
+const { DEFAULTS } = require("../config/rate-limits");
 
 function errBody(code, message) {
   return { success: false, message, error: { code, message } };
@@ -35,7 +36,8 @@ exports.submitReport = async (req, res, next) => {
 
     // Abuse check: excessive report submissions
     const ip = getClientIp(req);
-    const abuse = await checkAbuse({ ip, userId: req.user.id, action: "report", limit: 20, windowMs: 60 * 60 * 1000 });
+    // The bucket itself comes from the central table — no numbers in here.
+    const abuse = await checkAbuse({ ip, userId: req.user.id, action: "report", ...DEFAULTS.ABUSE_REPORT });
     if (abuse.exceeded) {
       return res.status(429).json(errBody(ERROR_CODES.RATE_LIMITED, "Too many reports, try later"));
     }

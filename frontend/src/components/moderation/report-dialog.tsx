@@ -7,7 +7,7 @@
  * dialog shows the report's live status instead of the form.
  */
 import { useCallback, useEffect, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Flag, Loader2, ShieldCheck } from "lucide-react";
 import { api } from "@/utils/api";
 import { Button } from "@/components/ui/button";

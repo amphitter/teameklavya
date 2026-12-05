@@ -11,7 +11,7 @@ process.env.REDIS_ENABLED = "false";
 
 const assert = require("node:assert/strict");
 const express = require("express");
-const jwt = require("jsonwebtoken");
+const { sessionTokenFor } = require("./helpers/session-token");
 const mongoose = require("mongoose");
 const { MongoMemoryServer } = require("mongodb-memory-server");
 const User = require("../models/user.model");
@@ -31,20 +31,15 @@ emailService.send = async (message) => {
 const { SUPER_ADMIN_EMAIL } = require("../services/ownership.service");
 const { runEventOwnerPhase5Backfill } = require("../migrations/event-owner-phase5-backfill.migration");
 
-function tokenFor(user) {
-  return jwt.sign(
-    { id: String(user._id), role: user.role || "user", purpose: "auth" },
-    process.env.JWT_SECRET,
-    { expiresIn: "1h" }
-  );
-}
+const tokenFor = (user) => sessionTokenFor(user);
 
 async function request(base, path, { user, method = "GET", body } = {}) {
+  const bearer = user ? await tokenFor(user) : null;
   const response = await fetch(`${base}${path}`, {
     method,
     headers: {
       "Content-Type": "application/json",
-      ...(user ? { Authorization: `Bearer ${tokenFor(user)}` } : {}),
+      ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });

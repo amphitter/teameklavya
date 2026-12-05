@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { BadgeCheck, Flag, ShieldCheck, X } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { api } from "@/utils/api";
 import { useSessionUser } from "@/components/shell/use-session-user";
 import { PageLoader, ErrorState, EmptyState } from "@/components/states";

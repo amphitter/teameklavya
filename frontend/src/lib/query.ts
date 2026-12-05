@@ -93,10 +93,29 @@ export function isRetryable(error: unknown): boolean {
 
   const status = e.response.status;
   if (status >= 500) return true;
-  // Priority 3 fix: Never auto-retry 429 — it amplifies request volume and hides rate-limit UI.
-  // Respect Retry-After header instead of retrying automatically.
-  // Only retry 408 (timeout) which is safe.
+  // 429 is transient — the server is asking for a pause, not refusing the
+  // request — so it is retryable. But retrying it on the usual jittered
+  // backoff is how one client turns a rate limit into a stampede, so the wait
+  // is the one the server named in Retry-After (see waitBeforeRetry).
+  if (status === 429) return true;
   return status === 408;
+}
+
+/** Longest Retry-After this client will sit out. Beyond it, the answer is to
+ *  show the rate-limit state now, not to hold a request open for a minute. */
+const MAX_RETRY_AFTER_MS = 15_000;
+
+/** The delay a 429 asked for, in ms. 0 when the response named none. */
+export function retryAfterMs(error: unknown): number {
+  const headers = (error as AxiosError | undefined)?.response?.headers as
+    | Record<string, string | undefined>
+    | undefined;
+  const raw = headers?.["retry-after"] ?? headers?.["Retry-After"];
+  if (!raw) return 0;
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+  const at = Date.parse(raw);
+  return Number.isNaN(at) ? 0 : Math.max(0, at - Date.now());
 }
 
 /** Exponential backoff with FULL jitter — avoids synchronised retry storms (§30). */
@@ -254,7 +273,9 @@ export async function fetchWithRetry<T>(url: string, options: FetchOptions = {})
     } catch (error) {
       lastError = error;
       if (attempt === retries || !isRetryable(error)) throw error;
-      await new Promise((r) => setTimeout(r, backoffMs(attempt)));
+      const asked = retryAfterMs(error);
+      if (asked > MAX_RETRY_AFTER_MS) throw error;
+      await new Promise((r) => setTimeout(r, Math.max(backoffMs(attempt), asked)));
     }
   }
   throw lastError;

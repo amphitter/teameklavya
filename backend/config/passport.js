@@ -6,9 +6,16 @@ const { googleOAuthConfigured, missingGoogleOAuthVars } = require('./google-oaut
 
 async function verifyGoogleProfile(accessToken, refreshToken, profile, done) {
   try {
-    // profile.emails[0].value
-    const email = profile.emails?.[0]?.value?.toLowerCase();
+    const emailEntry = profile.emails?.[0];
+    const email = emailEntry?.value?.toLowerCase();
     if (!email) return done(null, false, { message: 'No email from Google' });
+
+    // An account is matched to Google by address, and a match is a full
+    // sign-in. That is only sound if Google vouches for the address, so an
+    // unverified one (possible in some Workspace setups) is refused rather
+    // than trusted.
+    const verified = emailEntry.verified === true || profile._json?.email_verified === true;
+    if (!verified) return done(null, false, { message: 'Google email is not verified' });
 
     let user = await User.findOne({ email });
     if (!user) {

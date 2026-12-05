@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Crown, Loader2, LogOut, Shield, UserPlus, Users, X } from "lucide-react";
 import Link from "next/link";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useSessionUser } from "@/components/shell/use-session-user";
 import { MemberPicker } from "@/components/messages/member-picker";
 import { UserAvatar } from "@/components/user-avatar";
@@ -211,7 +211,7 @@ export function TeamInfoSheet({ open, conversationId, name, onClose, onLeft }: T
                   type="button"
                   onClick={() => void saveName()}
                   disabled={busy || !teamName.trim()}
-                  className="h-10 shrink-0 rounded-full bg-primary px-4 text-[13px] font-semibold text-white disabled:opacity-40"
+                  className="h-10 shrink-0 rounded-full bg-primary-solid px-4 text-[13px] font-semibold text-white disabled:opacity-40"
                 >
                   Save
                 </button>

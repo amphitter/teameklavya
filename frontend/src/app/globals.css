@@ -83,9 +83,13 @@
 
   --color-destructive: #ba1a1a;
   --color-destructive-foreground: #ffffff;
-  --color-success: #16a34a;
+  /* #15803d and #b45309, not #16a34a and #d97706: the brighter values are
+     fine for an icon or a bar (3:1) but only 3.0–3.2:1 as text — on white and
+     on their own light tints, which is exactly where status badges use them.
+     These are 5.0:1 on white and 4.6:1 on the tint. */
+  --color-success: #15803d;
   --color-success-light: #e8f9ee;
-  --color-warning: #d97706;
+  --color-warning: #b45309;
   --color-warning-light: #fdf3e3;
 
   /* ── Elevation — cool indigo ambient, per DESIGN.md ──────── */

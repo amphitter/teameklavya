@@ -58,7 +58,7 @@ backend test files, 8 frontend test files, 0 CI workflows; `npm audit` backend
 | C3 | Command bar (⌘K) | DONE | `shell/command-bar.tsx`: keyboard navigation, grouped results, recents; a floating button on phones, where there is no ⌘K |
 | C4 | Participant home | DONE | `/dashboard`: next ticket, stats, onboarding checklist, profile completion, For you, trending, recently viewed. "Saved events" is **not** there: the product has saved *posts*, not saved events. |
 | C5 | Organizer studio | NOT STARTED | Needs E4 (certificates) |
-| C6 | Admin | NOT STARTED | Needs F4 (observability) |
+| C6 | Admin | DONE | `/admin/observability`: security alerts, system health, captured errors, audit log viewer (both trails, filterable, paged), job status. 36 browser checks |
 
 ## Stage D — Existing feature quality
 
@@ -409,12 +409,27 @@ ranking model. "Recently viewed" is device-local
 (`src/lib/recently-viewed.ts`, eight entries, only the fields a card draws),
 recorded by the event page.
 
+**C6 — admin observability** (`/admin/observability`, on top of F4). Five
+panels: security alerts (a required dependency down, a budget at HIGH or
+CRITICAL, high-impact moderation actions and MFA resets in the last 24 hours,
+a monitor that has stopped receiving errors), system health (the readiness
+checks, with latency and reason), captured errors (grouped by fingerprint,
+stack behind a disclosure), the audit log (ownership and moderation trails,
+filterable by action, target and date, paged, with a merged view) and job
+status. It uses the new `Table` and `Select` primitives.
+
+Two more contrast fixes came out of building it: the success and warning
+tokens were only 3.0–3.2:1 as text — on white and on their own light tints,
+which is where status badges use them (`--color-success` #16a34a → #15803d,
+`--color-warning` #d97706 → #b45309).
+
 **Verification.** `tsc --noEmit`, `test:ci` (now 26 / 15 / 38 / 34 / 44 / 27 /
-16), `next build`, `verify:csp` (71 routes, 69 pages) all exit 0. In a real
-headless Chromium against the production build: 33 checks over the command
-bar, the dashboard, the offline banner and the phone layout, plus the axe
-sweeps above — `frontend/tests/browser/stage-c.js` and `axe-sweep.js`. The
-API is mocked in both, so they check the interface, not the server.
+16), `next build`, `verify:csp` all exit 0. In a real headless Chromium
+against the production build: 33 checks over the command bar, the dashboard,
+the offline banner and the phone layout (`stage-c.js`), 36 over the admin page
+(`admin-observability.js`), and the axe sweeps of 18 routes in both themes —
+`frontend/tests/browser/`. The API is mocked in all of them, so they check the
+interface, not the server.
 
 ### F4 — observability
 
@@ -452,6 +467,5 @@ Also fixed: the report-only database job had failed on one stale assertion in
 
 ## Next step
 
-**C6** (admin: alerts, audit log viewer, job status, system health) — its only
-prerequisite, F4, is done. Then **E4** (certificates), which unblocks C5
-(organizer studio). D2–D4 depend on neither.
+**E4** (certificates), which unblocks C5 (organizer studio) — the last open
+item in Stage C. D2–D4 depend on neither.

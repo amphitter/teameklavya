@@ -15,6 +15,7 @@ import {
   Flag,
   ShieldAlert,
   ServerCog,
+  Activity,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Logo } from "@/components/logo";
@@ -36,6 +37,7 @@ const NAV = [
   { name: "Moderation", href: "/admin/moderation", icon: ShieldAlert },
   { name: "Trust & Safety", href: "/admin/trust-safety", icon: ShieldAlert },
   { name: "Infrastructure", href: "/admin/infrastructure", icon: ServerCog },
+  { name: "Observability", href: "/admin/observability", icon: Activity },
 ];
 
 /**

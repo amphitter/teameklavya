@@ -98,6 +98,11 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
+      # phase5 is a wiring audit of the frontend and loads TypeScript from
+      # frontend/node_modules; without this it dies at require() and reports nothing.
+      - name: Frontend dependencies
+        run: npm ci
+        working-directory: frontend
       - name: phase5 + phase12
         run: npm run test:legacy
 

@@ -366,6 +366,44 @@ copied through untouched, so the picture is not re-encoded. A file whose
 structure cannot be walked end to end is refused, because a file we cannot
 read is a file we cannot vouch for.
 
+### Who may touch what
+
+Authorization is four questions, asked in this order, and each one is
+answered by the server from its own data:
+
+1. **Is there a session?** `requireAuth` verifies the access token, then
+   checks that the session it was minted for is still alive and that the
+   account is neither banned nor suspended. The role inside the token is a
+   hint for the interface; it decides nothing.
+2. **Is it an administrator?** `requireAdmin` re-reads the account. The
+   permanent super admin passes without the role; `requireSuperAdmin` admits
+   nobody else.
+3. **May this user manage this event?** `requireEventManager` resolves the
+   event id from the path (or the body, on the two routes that have no event
+   in the path) and asks `event-permissions.service.canManageEvent`: the
+   user who owns the event, a platform admin, or an active OWNER / ADMIN /
+   EVENT_MANAGER of the organization that owns it. An explicit membership row
+   wins over the legacy `managers[]` array, so a revoked manager stays
+   revoked. An owner who has switched MFA on manages events only from a
+   session that answered the second factor.
+4. **Does the record belong to that event?** A ticket, an activity or a
+   question is reached through its own id, so the middleware cannot see the
+   event. Those controllers load the record, then ask the same question again
+   (`ticket.controller.managedEventOrRespond`,
+   `activity.controller.loadActivityOr404` and friends). A route that adds a
+   new way in has to do the same.
+
+`tests/authorization.selftest.js` holds this in place without a database: it
+reads every router for the guards in front of each endpoint, checks three
+reviewed lists (what is public, what is event-scoped, what is admin) for exact
+equality, and drives the guards and the three controllers above over real HTTP
+against an in-memory store built from the real schemas. It is part of
+`npm run test:ci`, so it runs on every pull request.
+
+The cron endpoints are the exception to "a session": they are called by a
+scheduler, not a browser, and `CRON_SECRET` is their credential. It is required
+in production; a server without one answers 503 and says so.
+
 ### What is never logged
 
 Passwords, OTPs, TOTP secrets, recovery codes, challenge tokens, tokens and

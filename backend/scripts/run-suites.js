@@ -53,9 +53,15 @@ for (const file of files) {
     console.log(tail.replace(/^/gm, "    "));
     // Also as an annotation: a report-only job's log is one click away, its
     // annotation is on the run page — and it is the only part a script can read.
+    // The lines that name a failed check come first; the tail is the context.
     if (process.env.GITHUB_ACTIONS === "true") {
       const escape = (text) => text.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
-      console.log(`::error title=Suite failed::${escape(`${file} exited with ${result.status ?? result.signal}\n${summary}\n${tail}`)}`);
+      const notable = `${result.stdout || ""}\n${result.stderr || ""}`
+        .split("\n")
+        .filter((line) => /❌|✖|✗|FAIL|AssertionError|!==|Error:/.test(line))
+        .slice(0, 40);
+      const message = [`${file} exited with ${result.status ?? result.signal}`, summary, ...notable, "…", ...tail.split("\n")].join("\n");
+      console.log(`::error title=Suite failed::${escape(message)}`);
     }
   }
   if (failed && !keepGoing) break;

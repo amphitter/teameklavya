@@ -38,7 +38,7 @@ backend test files, 8 frontend test files, 0 CI workflows; `npm audit` backend
 | B6 | Account throttling, sign-in alerts | DONE | Sign-in counted per account (hash of the address; 8 failures / 15 min; a success clears it; identical answer for an unknown address) and reset codes capped per account (5/hour). New-device e-mail alert with a 3/hour budget; only the network of an address is stored. `tests/login-security.selftest.js` 17/0, `tests/login-security-flow.selftest.js` 14/0. **Not verified:** against MongoDB or Redis, or in a browser |
 | B7 | Headers, OAuth state, rate-limit switch, EXIF, IPv6 key | DONE | Enforced nonce CSP + HSTS/frame/referrer/permissions headers on the frontend, `default-src 'none'` on the API; Google `state` + a dedicated audience for the exchange code; `RATE_LIMIT_DISABLED` ignored in production; lossless EXIF/XMP stripping; one IPv6-safe network key for every limiter, socket cap and restriction. `tests/image-metadata.selftest.js` 25/0, `tests/oauth-state.selftest.js` 16/0, `tests/edge-security.selftest.js` 14/0, `frontend/tests/security-headers.test.js` 16/0. **Not verified:** in a real browser, against MongoDB or Redis |
 | B8 | CI pipeline | DONE | `.github/workflows/ci.yml` on every push to `main` and every pull request, no secrets. Blocking: backend secret scan, parse gate (306 files), 18 no-database suites, `npm audit` at high and above; frontend `tsc`, parse gate (228 files), six unit suites, production build, audit. Report-only until green: legacy gates (phase5, phase12) and the database suites. Frontend `tar` pinned to 8.1.3, so `npm audit` is 0 / 0 |
-| B9 | Authorization regression tests | NOT STARTED | |
+| B9 | Authorization regression tests | DONE | `tests/authorization.selftest.js` 59/0 and `tests/helpers/memory-model.js` (an in-memory store built from the real schemas). The map: 317 endpoints with their guards, three reviewed lists checked exactly (67 public, 23 event-managed, 31 admin). The gates: the four auth guards and the ticket, activity and registration controllers over real HTTP; every refusal checked to have changed nothing. Found and fixed on the way: the cron endpoints ran without a secret in production (SEC-18). |
 
 ## Stage C — UI/UX
 
@@ -248,6 +248,26 @@ without the query string.
 - `npm run test:ci` in both packages is exactly what CI runs, so it can be
   reproduced with one command.
 
+### B9 — what changed (who may touch what)
+
+- `tests/helpers/memory-model.js` — an in-memory stand-in for a Mongoose
+  model, built from each model's own schema (references, hidden fields and
+  all) and replacing all 48 model modules for the duration of a test. Filters
+  are evaluated as written, so a test fails when a query stops being scoped to
+  the caller — which a canned double cannot detect. Aggregation, transactions
+  and `$expr` throw by name rather than returning nothing.
+- `tests/authorization.selftest.js` — two halves. The map reads every router
+  the server mounts and checks three hand-reviewed lists for exact equality:
+  the 67 endpoints reachable without a session, the 23 that are event-scoped
+  management and must carry `requireEventManager`, and the 31 under `/api/admin`
+  that must carry an admin gate. The gates drive `requireAuth`, `requireAdmin`,
+  `requireSuperAdmin`, `requireEventManager` and the ticket, activity and
+  registration controllers through real HTTP, and check that a refusal changed
+  nothing.
+- `routes/cron.routes.js` — `CRON_SECRET` is now required in production. It
+  was the one endpoint family that ran with no credential at all when its
+  secret was missing (SEC-18).
+
 ## Next step
 
-Start **B9** (authorization regression tests).
+Start **Stage C** (UI/UX).

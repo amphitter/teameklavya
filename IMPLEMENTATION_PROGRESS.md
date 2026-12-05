@@ -35,7 +35,7 @@ backend test files, 8 frontend test files, 0 CI workflows; `npm audit` backend
 | B3 | Sessions, refresh rotation, cookies, CSRF | DONE | Backend session service + routes; frontend migrated off `localStorage["token"]`. `tests/session-security.selftest.js` 19/0, `frontend/tests/session.test.js` 27/0, `tsc` 0, parse gate 225, `next build` OK. **Not verified:** database-backed integration and a real HTTP/browser run (sandbox limits) |
 | B4 | OTP / reset / verification hardening | DONE | Codes, reset tokens and verification tokens stored as keyed digests; 5 guesses per code (atomic); 60 s resend cooldown; generic answers; single-use reset token; a reset revokes every session and notifies the owner. `tests/account-recovery.selftest.js` 20/0, `tests/auth-recovery-flow.selftest.js` 17/0 (real routes, in-memory doubles). **Not verified:** against MongoDB |
 | B5 | MFA (TOTP) | DONE | RFC 6238 second factor: sealed secret, single-use codes, 10 recovery codes, five-guess sign-in challenge, enrolment ends other sessions, privileged-access gate (admin API, moderation, event management, registration export, live controls over HTTP and Socket.IO), Google sign-in cannot bypass it, admin reset + CLI break-glass. Opt-in until `MFA_REQUIRE_PRIVILEGED=1`. `tests/mfa.selftest.js` 33/0, `tests/mfa-flow.selftest.js` 29/0. Frontend: settings section, login code step, OAuth callback. **Not verified:** against MongoDB, or in a browser |
-| B6 | Account throttling, sign-in alerts | NOT STARTED | |
+| B6 | Account throttling, sign-in alerts | DONE | Sign-in counted per account (hash of the address; 8 failures / 15 min; a success clears it; identical answer for an unknown address) and reset codes capped per account (5/hour). New-device e-mail alert with a 3/hour budget; only the network of an address is stored. `tests/login-security.selftest.js` 17/0, `tests/login-security-flow.selftest.js` 14/0. **Not verified:** against MongoDB or Redis, or in a browser |
 | B7 | Headers, OAuth state, rate-limit switch, EXIF, IPv6 key | NOT STARTED | |
 | B8 | CI pipeline | NOT STARTED | |
 | B9 | Authorization regression tests | NOT STARTED | |
@@ -188,7 +188,25 @@ without the query string.
   OAuth callback handing its challenge to that step, and `api.js` ending a
   session that is refused a privileged action for want of the second factor.
 
+### B6 — what changed (per-account throttling, sign-in alerts)
+
+- `services/account-throttle.service.js` — counts by account, not by address,
+  on the same sliding window as the HTTP limiters. The key is a SHA-256 of
+  the address. It is counted before the password is verified (a throttled
+  account costs no Argon2 time) and for addresses that do not exist (so the
+  refusal is not an enumeration oracle). A correct password clears the count.
+- `services/signin-alert.service.js` + `models/knownDevice.model.js` — the
+  first time a browser signs in to an account, the owner is e-mailed the
+  device, the address and the time. A session row was not enough to decide
+  "have we seen this device?": sessions expire after 30 days and `logout-all`
+  leaves nothing to compare against. Three alerts an hour per account at most.
+- `services/emailTemplates.js` — `newSignIn`. The login screen counts down the
+  server's `Retry-After` instead of inviting another attempt.
+- Environment: `LOGIN_ACCOUNT_MAX_FAILURES`, `LOGIN_ACCOUNT_WINDOW_MINUTES`,
+  `RESET_ACCOUNT_MAX_REQUESTS`, `RESET_ACCOUNT_WINDOW_MINUTES`,
+  `SIGNIN_ALERT_MAX_PER_HOUR`, `SIGNIN_ALERT_ON_NEW_IP`.
+
 ## Next step
 
-Start **B6** (per-account throttling and new-device sign-in alerts), then
-B7 → B8 → B9.
+Start **B7** (security headers, OAuth state, the production rate-limit guard,
+EXIF stripping, IPv6 key handling), then B8 → B9.

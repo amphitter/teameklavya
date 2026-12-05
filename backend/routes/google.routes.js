@@ -5,6 +5,7 @@ const router = express.Router();
 const jwt = require('jsonwebtoken');
 const sessionService = require('../services/session.service');
 const mfaService = require('../services/mfa.service');
+const signinAlert = require('../services/signin-alert.service');
 const { ISSUER, AUDIENCE, accessTokenSeconds } = require('../utils/tokens');
 const { setRefreshCookie } = require('../utils/cookies');
 const User = require('../models/user.model');
@@ -101,6 +102,10 @@ router.post('/google/exchange', async (req, res) => {
       authMethod: 'oauth',
     });
     setRefreshCookie(res, refreshToken);
+
+    signinAlert
+      .observe(user, { userAgent: req.headers['user-agent'] || '', ip: req.ip || req.socket?.remoteAddress || '' })
+      .catch((err) => console.error(`[signin-alert] FAILED: ${(err && err.message) || err}`));
 
     return res.json({
       success: true,

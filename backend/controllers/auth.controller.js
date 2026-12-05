@@ -9,6 +9,8 @@ const { frontendBaseUrl } = require('../utils/frontend-url');
 const { isSuperAdminUser } = require('../services/ownership.service');
 const sessionService = require('../services/session.service');
 const mfaService = require('../services/mfa.service');
+const accountThrottle = require('../services/account-throttle.service');
+const signinAlert = require('../services/signin-alert.service');
 const privileged = require('../services/privileged-access.service');
 const { accessTokenSeconds, verifyAccessToken } = require('../utils/tokens');
 const { setRefreshCookie, clearRefreshCookie, readRefreshCookie } = require('../utils/cookies');
@@ -17,6 +19,21 @@ const OTP_TTL_MINUTES = recovery.OTP_TTL_MINUTES;
 
 /** A failed reset attempt never says which of the two fields was wrong. */
 const RESET_ERROR = 'Invalid or expired reset request';
+
+/**
+ * Shown for a throttled account AND for an address that does not exist — the
+ * counter runs for both, so the answer cannot be used to find out who has an
+ * account.
+ */
+const LOGIN_THROTTLED = 'Too many failed sign-in attempts. Please wait a few minutes before trying again.';
+
+/** Records the sign-in and tells the owner if the device is new. Never blocks. */
+function noteSignIn(user, req) {
+  signinAlert.observe(user, requestMeta(req)).catch((err) => {
+    // No address, no IP: who signed in from where is not for the log.
+    console.error(`[signin-alert] FAILED: ${(err && err.message) || err}`);
+  });
+}
 
 
 exports.signup = async (req, res) => {
@@ -164,6 +181,15 @@ exports.verifyEmail = async (req, res) => {
 exports.login = async (req, res) => {
   try {
     const { email, password } = req.body;
+    /* Counted per ACCOUNT, before the password is checked: an attacker who
+       rotates addresses cannot get a fresh budget, and a throttled account
+       costs no Argon2 time. */
+    const throttle = await accountThrottle.loginAttempt(email);
+    if (!throttle.allowed) {
+      res.set('Retry-After', String(throttle.retryAfterSeconds));
+      return res.status(429).json({ message: LOGIN_THROTTLED });
+    }
+
     const user = await User.findOne({ email });
     if (!user) {
       // Same work as a real check, so timing does not reveal registered e-mails.
@@ -176,6 +202,10 @@ exports.login = async (req, res) => {
 
     const { valid, needsRehash } = await verifyPassword(user.passwordHash, password);
     if (!valid) return res.status(401).json({ message: 'Invalid credentials' });
+
+    // The password was right: the failures that led here were someone else's,
+    // or a typo that has now been corrected.
+    await accountThrottle.loginSucceeded(email);
 
     // Legacy bcrypt hash: the password is correct, so upgrade it in place.
     if (needsRehash) {
@@ -227,6 +257,7 @@ exports.login = async (req, res) => {
 
     const { accessToken: token, refreshToken } = await sessionService.issueSession(user, requestMeta(req));
     setRefreshCookie(res, refreshToken);
+    noteSignIn(user, req);
     return res.json({
       token,
       expiresIn: accessTokenSeconds(),
@@ -340,6 +371,7 @@ exports.mfaLogin = async (req, res) => {
       mfaVerified: true,
     });
     setRefreshCookie(res, refreshToken);
+    noteSignIn(user, req);
     return res.json({
       token,
       expiresIn: accessTokenSeconds(),
@@ -500,6 +532,13 @@ exports.requestPasswordReset = async (req, res) => {
   try {
     const email = String(req.body?.email || '').toLowerCase().trim();
     if (!email) return res.status(400).json({ message: 'Email required' });
+
+    /* Per ACCOUNT, not per address: five reset codes an hour is plenty for a
+       person and useless for a mail cannon. Counted for addresses that do not
+       exist too, and answered identically, so the cap cannot be used to find
+       out who has an account. */
+    const budget = await accountThrottle.passwordResetRequest(email);
+    if (!budget.allowed) return res.status(200).json({ message: GENERIC });
 
     const user = await User.findOne({ email });
     // don't reveal existence — and answer the same way when the last code was

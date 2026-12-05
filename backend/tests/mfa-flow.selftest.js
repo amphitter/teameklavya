@@ -157,6 +157,7 @@ const nextTick = () => new Promise((resolve) => setImmediate(resolve));
 const users = [];
 const sessions = [];
 const challenges = [];
+const devices = [];
 let seq = 0;
 /** The real models validate ids as ObjectIds; the doubles use the same shape. */
 const oid = (prefix) => `${String(++seq).padStart(24, "0")}`;
@@ -255,6 +256,17 @@ const MfaChallenge = {
   },
 };
 
+// The sign-in alert records the device on every successful sign-in.
+const KnownDevice = {
+  create: async (data) => {
+    const doc = { _id: oid(), ...data };
+    devices.push(doc);
+    return doc;
+  },
+  findOne: (filter) => query(() => devices.find((doc) => matches(doc, filter)) || null),
+  updateOne: async () => ({ modifiedCount: 1 }),
+};
+
 const OrganizationMembership = {
   findOne: (filter) =>
     query(() => {
@@ -281,6 +293,7 @@ const stubs = new Map([
   [path.join(__dirname, "../models/session.model.js"), Session],
   [path.join(__dirname, "../models/mfaChallenge.model.js"), MfaChallenge],
   [path.join(__dirname, "../models/organizationMembership.model.js"), OrganizationMembership],
+  [path.join(__dirname, "../models/knownDevice.model.js"), KnownDevice],
   [path.join(__dirname, "../services/email.service.js"), emailService],
   [path.join(__dirname, "../services/abuse.service.js"), abuseService],
 ]);

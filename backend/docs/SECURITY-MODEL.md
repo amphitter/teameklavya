@@ -301,6 +301,40 @@ TOTP (RFC 6238), six digits, 30-second steps, one step of drift either side.
   is the locked-out one, `MFA_RESET_EMAIL=… node scripts/reset-mfa.js` does it
   from the server — which needs infrastructure access, not just a password.
 
+### Throttling, by account as well as by address
+
+The HTTP limiters count by address. That leaves two holes: an attacker who
+rotates addresses gets a fresh budget for every guess against one account, and
+a campus behind one NAT shares one budget, so one person guessing passwords
+can lock out everyone else in the building. `services/account-throttle.service.js`
+counts by account on the same sliding window:
+
+- eight failed sign-ins per account per 15 minutes (`LOGIN_ACCOUNT_MAX_FAILURES`);
+- five reset-code requests per account per hour (`RESET_ACCOUNT_MAX_REQUESTS`);
+- the key is a SHA-256 of the address, and the counter runs for addresses that
+  do not exist too, so the refusal is identical either way and cannot be used
+  to find out who has an account;
+- the count is taken before the password is verified, so a throttled account
+  costs no Argon2 time — otherwise locking an account out would be a cheap way
+  to burn the server's CPU;
+- a correct password clears it.
+
+Like the HTTP limiters it fails open if the backend is unreachable: a limiter
+outage that blocks every sign-in is worse than a few minutes without this one.
+
+### New-device alerts
+
+Every other control here assumes the person holding the session is the
+account's owner; a stolen password defeats all of them silently. The first
+time a browser an account has not used before signs in, the owner's e-mail
+address gets the device, the address, the time and a link to reset the
+password. "New" means a new user-agent — a known browser on another network
+is not reported (phones change networks constantly), unless
+`SIGNIN_ALERT_ON_NEW_IP=true`. A new account's first sign-in is not reported,
+and an account gets at most `SIGNIN_ALERT_MAX_PER_HOUR` alerts an hour. Only
+the network of an address is stored (IPv4 /24, IPv6 /48), never the address.
+The alert never blocks a sign-in.
+
 ### What is never logged
 
 Passwords, OTPs, TOTP secrets, recovery codes, challenge tokens, tokens and

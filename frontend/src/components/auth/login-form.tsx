@@ -56,6 +56,9 @@ function LoginForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+  /* Per-account throttling: after too many failures the server says how long
+     to wait, and the button counts it down instead of inviting another try. */
+  const [cooldown, setCooldown] = useState(0);
 
   /* Second factor: the password step hands over a short-lived challenge, and
      the session is only created once a code answers it. */
@@ -87,6 +90,12 @@ function LoginForm() {
     } catch {}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setTimeout(() => setCooldown((seconds) => Math.max(0, seconds - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
 
   const messageOf = (err: any, fallback: string) =>
     err.response?.data?.errors?.[0]?.msg || err.response?.data?.message || fallback;
@@ -126,6 +135,10 @@ function LoginForm() {
       finishSignIn(token, user, expiresIn);
     } catch (err: any) {
       setError(messageOf(err, "Login failed — check credentials."));
+      if (err.response?.status === 429) {
+        const retryAfter = Number(err.response?.headers?.["retry-after"]);
+        if (retryAfter > 0) setCooldown(Math.min(retryAfter, 300));
+      }
     } finally {
       setLoading(false);
     }
@@ -275,8 +288,8 @@ function LoginForm() {
 
         {error && <p className="rounded-[10px] border border-[#ef4444]/20 bg-[#ef4444]/10 px-4 py-3 text-[13px] text-[#fca5a5]">{error}</p>}
 
-        <button type="submit" disabled={loading} className={`mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-[10px] px-6 text-[13px] font-medium ${GRADIENT_BTN} disabled:opacity-70`}>
-          {loading ? <><Loader2 className="h-4 w-4 animate-spin" /> Signing in…</> : "Sign In →"}
+        <button type="submit" disabled={loading || cooldown > 0} className={`mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-[10px] px-6 text-[13px] font-medium ${GRADIENT_BTN} disabled:opacity-70`}>
+          {loading ? <><Loader2 className="h-4 w-4 animate-spin" /> Signing in…</> : cooldown > 0 ? `Try again in ${cooldown}s` : "Sign In →"}
         </button>
       </form>
       )}

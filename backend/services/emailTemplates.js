@@ -396,3 +396,48 @@ exports.mfaReset = ({ user, supportEmail = "" }) => {
     }`,
   };
 };
+
+/**
+ * "A new device signed in to your account."
+ *
+ * The only warning an owner gets when a stolen password is used. It has to
+ * answer three questions at a glance — which device, from where, when — and
+ * say what to do if it was not them, in one line, without a wall of text.
+ */
+exports.newSignIn = ({ user, device, ip, when, isNewLocation = false, resetUrl = "" }) => {
+  const whenText = new Date(when).toUTCString().replace(" GMT", " UTC");
+  const headline = isNewLocation ? "New sign-in from a new location" : "New device signed in";
+  const detail = isNewLocation
+    ? "A device you have used before signed in from a network we have not seen on this account."
+    : "A device we have not seen before signed in to your account.";
+  const action = resetUrl
+    ? `If this was you, you can ignore this e-mail. If it was not, <a href="${escapeHtml(resetUrl)}" style="color:${BRAND.blue};">reset your password</a> right away — it signs out every other device.`
+    : "If this was you, you can ignore this e-mail. If it was not, reset your password right away from the sign-in page — it signs out every other device.";
+  const rows = [
+    ["Device", device || "Unknown device"],
+    ["IP address", ip || "Unknown"],
+    ["When", whenText],
+  ]
+    .map(
+      ([label, value]) =>
+        `<tr><td style="padding:4px 12px 4px 0;color:#6b7280;font-size:13px;">${label}</td><td style="padding:4px 0;color:#111827;font-size:13px;">${escapeHtml(String(value))}</td></tr>`
+    )
+    .join("");
+  const body = `
+    <h2 style="margin:0 0 12px;color:${BRAND.navy};font-size:20px;">${headline}</h2>
+    <p style="margin:0 0 6px;">Hey ${escapeHtml(user.firstName || "there")},</p>
+    <p style="margin:0 0 12px;">${detail}</p>
+    <table role="presentation" style="margin:0 0 12px;border-collapse:collapse;">${rows}</table>
+    <p style="margin:0;">${action}</p>`;
+  return {
+    html: layout({
+      title: headline,
+      previewText: `${device || "A device"} signed in to your EventHub account`,
+      body,
+      footerNote: "You are receiving this because a new device signed in to your account.",
+    }),
+    text: `Hey ${user.firstName || "there"},\n\n${detail}\n\nDevice: ${device || "Unknown device"}\nIP address: ${ip || "Unknown"}\nWhen: ${whenText}\n\n${
+      resetUrl ? `If this was you, you can ignore this e-mail. If it was not, reset your password right away: ${resetUrl}` : "If this was you, you can ignore this e-mail. If it was not, reset your password right away from the sign-in page."
+    }`,
+  };
+};

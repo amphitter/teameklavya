@@ -268,6 +268,31 @@ without the query string.
   was the one endpoint family that ran with no credential at all when its
   secret was missing (SEC-18).
 
+### B7 in a real browser
+
+The enforced Content-Security-Policy had been checked by reading responses,
+never by a browser. A headless Chromium (from an npm package — no system
+browser is needed) now loads five routes of the production build and reports:
+
+- the policy carries a nonce and every executable inline script carries it;
+- React hydrates and the service worker registers;
+- an injected inline script, an inline event handler, a script from another
+  origin and a `javascript:` URL are each refused;
+- the app's own code triggers no violation.
+
+It found a real defect: the service-worker registration was an inline script
+that waited for the window `load` event, and `next/script` injects it after
+hydration — on a fast page, after `load` had already fired. The listener was
+added too late, so the worker never registered and offline QR tickets did not
+work. It is now an effect in a client component, which has no such race and
+needs no nonce. The WebSite JSON-LD is server-rendered for the same reason
+(crawlers that do not run JavaScript can now see it).
+
+To run it here: `npm install playwright-core @sparticuz/chromium` in a scratch
+directory, inflate `al2023.tar.br` from the package and put its `lib` on
+`LD_LIBRARY_PATH` — the package only does that automatically on Amazon Linux.
+The check itself belongs in Stage G3 with the rest of the browser tests.
+
 ## Next step
 
 Start **Stage C** (UI/UX).

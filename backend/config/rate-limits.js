@@ -85,6 +85,9 @@ const DEFAULTS = {
   GUARD_COMMUNITY_CREATE: { limit: 3,  windowMs: HOUR },
   GUARD_COMMUNITY_JOIN:   { limit: 15, windowMs: MINUTE },
   GUARD_TICKET_SCAN:      { limit: 60, windowMs: MINUTE },
+
+  /* ── Durable abuse counters (services/abuse.service) ── */
+  ABUSE_REPORT: { limit: 20, windowMs: HOUR }, // content reports per account per hour
 };
 
 /**

@@ -95,12 +95,22 @@ async function run() {
   ok("auth.routes uses authMe limiter", authRoutesSrc.includes("authMe"));
   ok("auth.routes uses authPassword limiter", authRoutesSrc.includes("authPassword"));
 
-  // 5. Frontend dedup and no retry on 429
-  sec("5. Frontend dedup and retry fix (Priority 2 & 3)");
+  // 5. Frontend dedup and rate-limit handling
+  sec("5. Frontend dedup and rate-limit handling (Priority 2 & 3)");
   const querySrc = read(path.join(FRONTEND, "src/lib/query.ts"));
-  ok("isRetryable does NOT include 429", !querySrc.includes("status === 429") || querySrc.includes("Never auto-retry 429"),
-    "should not retry 429");
-  ok("Comment about Priority 3 fix", querySrc.includes("Priority 3 fix") || querySrc.includes("Never auto-retry 429"));
+  /* Priority 3 said "never auto-retry 429". The reason was right — a retry
+     on the ordinary backoff amplifies the load that got the client limited,
+     and the user never sees the rate-limit state — but "never" was the wrong
+     conclusion for a failure the server itself calls temporary. The rule now
+     is the one RFC 6585 §4 states: a 429 is retried only after the delay in
+     Retry-After, and not at all when that delay is longer than a caller
+     should be kept waiting. The three halves are asserted here, and the
+     behaviour itself is tested in frontend/tests/query-mutation.test.js. */
+  ok("429 is treated as transient", querySrc.includes("status === 429"));
+  ok("…but only after the delay the server named",
+    querySrc.includes("retryAfterMs(error)") && querySrc.includes("Math.max(backoffMs(attempt), asked)"),
+    "the wait must be at least Retry-After");
+  ok("…and a long Retry-After is surfaced, not waited out", querySrc.includes("asked > MAX_RETRY_AFTER_MS"));
   ok("dedupedFetch exists", querySrc.includes("function dedupedFetch"));
 
   const sessionHookSrc = read(path.join(FRONTEND, "src/components/shell/use-session-user.ts"));

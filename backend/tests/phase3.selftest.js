@@ -51,7 +51,11 @@ const mongoose = require("mongoose");
 let ops = [];
 function startCounting() {
   ops = [];
-  mongoose.set("debug", (collection, method) => ops.push(`${collection}.${method}`));
+  // Index builds are schema setup, not a query the code under test issued.
+  mongoose.set("debug", (collection, method) => {
+    if (method === "createIndex" || method === "createIndexes" || method === "ensureIndex") return;
+    ops.push(`${collection}.${method}`);
+  });
 }
 function stopCounting() {
   mongoose.set("debug", false);
@@ -76,6 +80,14 @@ const { MongoMemoryServer } = require("mongodb-memory-server");
 (async () => {
   const mongo = await MongoMemoryServer.create();
   await mongoose.connect(mongo.getUri());
+
+  /* Build every index before anything is measured. Mongoose creates a model's
+   * indexes the first time the model is used, in the background, so on a clean
+   * database a `createIndex` command can land in the middle of a window that
+   * is supposed to contain exactly one query — and it did, depending on
+   * timing. The claims below are about queries, so index builds must not be
+   * in the window at all. */
+  await Promise.all(mongoose.modelNames().map((name) => mongoose.model(name).init()));
 
   /* ══════════════════════════════════════════════════════════
    * 1. Cursor primitives (§7)
@@ -498,7 +510,9 @@ const { MongoMemoryServer } = require("mongodb-memory-server");
     const f2 = PostRepository.visibilityFilter(ctx, viewer._id);
     const used = stopCounting();
     assert.deepStrictEqual(f1, f2, "same context → same filter (deterministic)");
-    assert.ok(f1.$or.length >= 4, "public / followers / event / community / own");
+    // The filter is { $and: [ { $or: [the five ways in] }, moderationFilter ] }.
+    assert.ok(Array.isArray(f1.$and) && Array.isArray(f1.$and[0].$or), "the access rules are an $or inside the filter");
+    assert.ok(f1.$and[0].$or.length >= 4, "public / followers / event / community / own");
     assert.strictEqual(used.length, 0, "building the filter must not query");
   });
 

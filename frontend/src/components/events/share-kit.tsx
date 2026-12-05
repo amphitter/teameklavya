@@ -99,7 +99,7 @@ export function ShareKit({ event, open, onOpenChange }: ShareKitProps) {
                   <p className="text-xs text-muted-foreground">Use for Instagram / WhatsApp story</p>
                 </div>
                 <Button size="sm" variant="outline" asChild>
-                  <a href={event.bannerUrl} target="_blank" download>
+                  <a href={event.bannerUrl} target="_blank" rel="noopener noreferrer" download>
                     <Download className="h-4 w-4" />
                   </a>
                 </Button>

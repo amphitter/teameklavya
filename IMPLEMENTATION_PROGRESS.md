@@ -50,7 +50,8 @@ backend test files, 8 frontend test files, 0 CI workflows; `npm audit` backend
 
 | ID | Task | Status |
 | --- | --- | --- |
-| D1–D4 | Failing selftests, SEO, search, PWA | NOT STARTED |
+| D1 | Failing selftests (phase5, phase12, scale, recovery) | DONE for phase5 and phase12; scale and recovery now run in CI |
+| D2–D4 | SEO, search, PWA | NOT STARTED |
 
 ## Stage E — New product features
 
@@ -292,6 +293,49 @@ To run it here: `npm install playwright-core @sparticuz/chromium` in a scratch
 directory, inflate `al2023.tar.br` from the package and put its `lib` on
 `LD_LIBRARY_PATH` — the package only does that automatically on Amazon Linux.
 The check itself belongs in Stage G3 with the rest of the browser tests.
+
+### D1 — the selftests that failed on `main`
+
+`phase5` (64 passed / 6 failed) and `phase12` (228 / 3) are now 70 / 0 and
+231 / 0, and the CI job that runs them blocks again. Each failure was a real
+defect or a test that had stopped describing the product:
+
+- **429 was never retried** (`phase5`). Two suites disagreed: one said a 429 is
+  retryable, the other that it must never be auto-retried. The second was
+  right about the reason — retrying on the ordinary backoff amplifies the load
+  that got the client limited — and wrong about the conclusion. A 429 is now
+  retried only as RFC 6585 allows: after the delay in `Retry-After`, and not at
+  all when that delay is longer than 15 s, so the rate-limit state is shown
+  instead of a request being held open. Tested in
+  `frontend/tests/query-mutation.test.js` (34 checks).
+- **Two polling loops the architecture had moved past** (`phase5`). The unread
+  badge and the inbox are driven by the realtime socket, so there was no poll
+  — and none is added while the socket is up. What was missing was the case
+  where the socket cannot connect at all (a proxy that drops upgrades, a
+  captive portal): nothing would ever move again. Both now re-read on an
+  adaptive poll (20–30 s stretching to two minutes, paused in a hidden tab)
+  only while the socket is not online.
+- **A fixed one-minute timer for "Last seen 5m ago"** (`phase5`). Replaced
+  with one timer set for the moment the label actually changes.
+- **The meeting link was not on the event page** (`phase12`). An online or
+  hybrid event's join link was only in the registration e-mail. It is now a
+  "Join online" button for registered attendees — sanitised at the sink, and
+  not shown to the public, who could otherwise share it.
+- **Two unsanitised URL sinks** (`phase12`). A partner's website went straight
+  into an `href`; a map embed went straight into an `<iframe src>`. Both are
+  sanitised now, the iframe to the two map origins the policy already frames.
+- **A missing `rel` on a `target="_blank"` link** (`phase12`).
+- **A rate-limit bucket defined inside a controller** (`phase12`). It is in
+  `config/rate-limits.js` with every other bucket.
+- **The error taxonomy** had grown to thirteen codes while `phase13` still
+  asserted ten.
+- **`phase3`'s query counts** could include a background `createIndex` that
+  landed inside the measured window, and asserted a filter shape that had
+  since gained a moderation clause.
+
+The two suites that need a database and had never run in CI — `part7-scale`
+(two real server processes against one Mongo) and `part7-recovery` (restore a
+backup and prove it) — now run in the database job, report-only.
 
 ## Next step
 

@@ -15,14 +15,62 @@ import { useEffect, useState } from "react";
 import { presenceLabel, usePresence } from "@/hooks/use-messages";
 import { cn } from "@/lib/utils";
 
-/** Re-render every minute so a relative label does not go stale. */
-function useMinuteTick(enabled: boolean) {
-  const [, force] = useState(0);
+/**
+ * Re-render when a relative label would actually change.
+ *
+ * This used to be a fixed one-minute interval: sixty wake-ups an hour for
+ * every offline label on screen, fifty-nine of which changed nothing. One
+ * timer is now set for the moment the label changes — the next minute for
+ * "5m ago", the next hour for "5h ago", the next day for "3d ago" — and none
+ * at all once it shows a date. A tab that comes back after an hour refreshes
+ * at once rather than waiting for a timer that was paused with it.
+ */
+function useLabelBoundary(lastSeenAt: string | null | undefined, enabled: boolean) {
+  const [, setNow] = useState(() => Date.now());
+
   useEffect(() => {
-    if (!enabled) return;
-    const t = setInterval(() => force((n) => n + 1), 60_000);
-    return () => clearInterval(t);
-  }, [enabled]);
+    if (!enabled || !lastSeenAt) return;
+    const seen = new Date(lastSeenAt).getTime();
+    if (Number.isNaN(seen)) return;
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+
+    const schedule = () => {
+      if (stopped) return;
+      const elapsed = Date.now() - seen;
+      const MINUTE = 60_000;
+      const HOUR = 60 * MINUTE;
+      const DAY = 24 * HOUR;
+      const delay =
+        elapsed < MINUTE
+          ? MINUTE - elapsed
+          : elapsed < HOUR
+            ? MINUTE - (elapsed % MINUTE)
+            : elapsed < DAY
+              ? HOUR - (elapsed % HOUR)
+              : elapsed < 7 * DAY
+                ? DAY - (elapsed % DAY)
+                : 0;
+      // Past a week the label is a calendar date; it will not change again.
+      if (delay <= 0) return;
+      timer = setTimeout(() => {
+        setNow(Date.now());
+        schedule();
+      }, delay + 50);
+    };
+    schedule();
+
+    const onVisible = () => {
+      if (!document.hidden) setNow(Date.now());
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [lastSeenAt, enabled]);
 }
 
 /**
@@ -62,7 +110,7 @@ export function PresenceText({
   className?: string;
 }) {
   const p = usePresence(userId);
-  useMinuteTick(!p?.online && Boolean(p?.lastSeenAt));
+  useLabelBoundary(p?.lastSeenAt, !p?.online && Boolean(p?.lastSeenAt));
   const label = presenceLabel(p);
   if (!label) return null;
   return (

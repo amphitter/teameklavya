@@ -687,15 +687,20 @@ async function call(path, opts = {}) {
   );
 
   /* ══════════════════════════════════════════════════════════════════════ */
-  sec("5. §30 — one error taxonomy, ten codes, no controller invents one");
+  sec("5. §30 — one error taxonomy, thirteen codes, no controller invents one");
 
   const { ERROR_CODES, errorResponse, canonicalCode, IdempotencyConflictError, ValidationError } =
     require("../utils/app-error");
 
   const CANON = Object.keys(ERROR_CODES);
-  eq("§30: there are exactly ten error codes", CANON.length, 10);
-  ok(
-    "§30: …and they are the ones the brief names",
+  /* Ten codes the brief names, plus three that say what would make a refusal
+   * pass: MFA_REQUIRED (privileged action without the second factor) and
+   * CSRF_ORIGIN / CSRF_HEADER (a cross-site write). A client can branch on
+   * those; "forbidden" would tell it nothing. */
+  eq("§30: there are exactly thirteen error codes", CANON.length, 13);
+  eq(
+    "§30: …and they are exactly the reviewed set",
+    CANON.join(","),
     [
       "VALIDATION_ERROR",
       "AUTH_REQUIRED",
@@ -707,8 +712,10 @@ async function call(path, opts = {}) {
       "PROVIDER_UNAVAILABLE",
       "TIMEOUT",
       "INTERNAL_ERROR",
-    ].every((c) => CANON.includes(c)),
-    CANON.join(",")
+      "MFA_REQUIRED",
+      "CSRF_ORIGIN",
+      "CSRF_HEADER",
+    ].join(",")
   );
 
   /* Every realistic error shape must land on a canonical code. */
